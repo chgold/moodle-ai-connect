@@ -24,6 +24,8 @@
 
 namespace local_aiconnect\module;
 
+use local_aiconnect\local\activity_access;
+
 defined('MOODLE_INTERNAL') || die();
 
 /**
@@ -88,7 +90,9 @@ class core_module extends module_base {
     protected function execute_getCourses(array $params, array $context = []): array {
         $userid = (int) ($context['userid'] ?? 0);
         $limit = $this->clean_optional($params, 'limit', PARAM_INT, 20);
-        $courses = enrol_get_all_users_courses(
+        // SEC-25: enrol_get_users_courses() (not the _all_ variant) drops hidden
+        // courses the user may not see, exactly like the "My courses" page.
+        $courses = enrol_get_users_courses(
             $userid,
             true,
             ['id', 'fullname', 'shortname', 'summary', 'startdate', 'enddate']
@@ -110,8 +114,11 @@ class core_module extends module_base {
      * @return array Course details.
      */
     protected function execute_getCourse(array $params, array $context = []): array {
+        $userid = (int) ($context['userid'] ?? 0);
         $courseid = $this->clean_required($params, 'courseid', PARAM_INT);
-        $course = get_course($courseid);
+        // SEC-25: same rule as course/info.php — a hidden course (or one in a
+        // hidden category) answers "not found" unless the user may view it.
+        $course = activity_access::course_info_viewable((int) $courseid, $userid);
         return [
             'id'        => (int) $course->id,
             'fullname'  => $course->fullname,
@@ -130,7 +137,7 @@ class core_module extends module_base {
      */
     protected function execute_getEnrollments(array $params, array $context = []): array {
         $userid = (int) ($context['userid'] ?? 0);
-        $courses = enrol_get_all_users_courses(
+        $courses = enrol_get_users_courses(
             $userid,
             true,
             ['id', 'fullname', 'shortname']
@@ -151,10 +158,20 @@ class core_module extends module_base {
      */
     protected function execute_getAssignments(array $params, array $context = []): array {
         global $DB;
-        $courseid = $this->clean_required($params, 'courseid', PARAM_INT);
-        $assigns = $DB->get_records(
+        $userid = (int) ($context['userid'] ?? 0);
+        $courseid = (int) $this->clean_required($params, 'courseid', PARAM_INT);
+        // SEC-25: the course must be enterable and only assignments the user can
+        // see (visible, available, mod/assign:view) are listed — mod/assign/index.php.
+        activity_access::require_course($courseid, $userid);
+        $visible = activity_access::visible_instances('assign', $courseid, $userid);
+        if (!$visible) {
+            return [];
+        }
+        [$insql, $inparams] = $DB->get_in_or_equal(array_keys($visible));
+        $assigns = $DB->get_records_select(
             'assign',
-            ['course' => $courseid],
+            "id {$insql}",
+            $inparams,
             'duedate ASC',
             'id,name,intro,duedate,allowsubmissionsfromdate',
             0,
@@ -176,29 +193,23 @@ class core_module extends module_base {
      * @return array Grade items.
      */
     protected function execute_getGrades(array $params, array $context = []): array {
-        global $CFG, $DB;
-        require_once($CFG->libdir . '/gradelib.php');
-
         $userid   = (int) ($context['userid'] ?? 0);
-        $courseid = $this->clean_required($params, 'courseid', PARAM_INT);
+        $courseid = (int) $this->clean_required($params, 'courseid', PARAM_INT);
 
-        // Fetch all grade items for the course, then look up user grades.
-        $grade_items = \grade_item::fetch_all(['courseid' => $courseid, 'itemtype' => 'mod']);
-        if (!$grade_items) {
-            return [];
-        }
-
+        // SEC-25: grade/report/user rules — course access + moodle/grade:view,
+        // hidden items/grades and items of activities the user cannot see are
+        // left out unless the user holds moodle/grade:viewhidden.
+        activity_access::require_course($courseid, $userid);
         $rows = [];
-        foreach ($grade_items as $item) {
-            $grade_obj = \grade_grade::fetch(['itemid' => $item->id, 'userid' => $userid]);
+        foreach (activity_access::visible_user_grades($courseid, $userid, $userid, ['itemtype' => 'mod']) as [$item, $grade]) {
             $rows[] = [
                 'itemname'   => $item->get_name(),
                 'itemtype'   => $item->itemtype,
                 'itemmodule' => $item->itemmodule ?? '',
                 'grademax'   => (float) $item->grademax,
                 'grademin'   => (float) $item->grademin,
-                'grade'      => $grade_obj ? (float) $grade_obj->finalgrade : null,
-                'str_grade'  => $grade_obj ? $grade_obj->str_long_grade ?? '' : '',
+                'grade'      => $grade ? (float) $grade->finalgrade : null,
+                'str_grade'  => $grade ? $grade->str_long_grade ?? '' : '',
             ];
         }
         return $rows;

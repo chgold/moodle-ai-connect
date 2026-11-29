@@ -144,7 +144,13 @@ class activity_access {
         if ($cm->modname !== $modname || !$cm->uservisible) {
             return false;
         }
-        return has_capability("mod/{$modname}:view", \context_module::instance($cm->id), $userid);
+        // Not every module defines a :view capability (forum, label, ...): then
+        // uservisible is the native rule (require_login($course, false, $cm)).
+        $cap = "mod/{$modname}:view";
+        if (!get_capability_info($cap)) {
+            return true;
+        }
+        return has_capability($cap, \context_module::instance($cm->id), $userid);
     }
 
     /**
@@ -211,5 +217,133 @@ class activity_access {
         }
         $ids = self::group_visible_userids($cm, $viewerid);
         return $ids === null || in_array($targetid, $ids, true);
+    }
+
+    /**
+     * The course record when the user may see its information page (course/info.php).
+     *
+     * A hidden course, or one in a category the user cannot see, answers the
+     * same "not found" as a missing id (SEC-25), so the tool does not reveal it.
+     *
+     * @param int $courseid Course id.
+     * @param int $userid Acting user id.
+     * @return \stdClass
+     */
+    public static function course_info_viewable(int $courseid, int $userid): \stdClass {
+        global $DB;
+        $course = $DB->get_record('course', ['id' => $courseid], '*', IGNORE_MISSING);
+        if (!$course || (int) $course->id === (int) SITEID) {
+            throw new \moodle_exception('invalidcourseid', 'error');
+        }
+        $user = \core_user::get_user($userid, '*', IGNORE_MISSING);
+        if (!$user || !\core_course_category::can_view_course_info($course, $user)) {
+            throw new \moodle_exception('invalidcourseid', 'error');
+        }
+        return $course;
+    }
+
+    /**
+     * Grade items of a course with the target user's grade, filtered the way the
+     * native user grade report filters them for the viewer (SEC-25).
+     *
+     * The viewer needs moodle/grade:view (own grades) or moodle/grade:viewall
+     * (other users). Without moodle/grade:viewhidden, hidden items, hidden
+     * grades and items of activities the viewer cannot see are left out.
+     *
+     * @param int $courseid Course id (course access must be checked by the caller).
+     * @param int $viewerid Viewer id.
+     * @param int $targetid User whose grades are read.
+     * @param array $filter Extra grade_item::fetch_all() conditions.
+     * @return array<int, array{0: \grade_item, 1: \grade_grade|null}>
+     */
+    public static function visible_user_grades(int $courseid, int $viewerid, int $targetid, array $filter = []): array {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        $ctx = \context_course::instance($courseid);
+        $cap = $viewerid === $targetid ? 'moodle/grade:view' : 'moodle/grade:viewall';
+        if (!has_capability($cap, $ctx, $viewerid) && !has_capability('moodle/grade:viewall', $ctx, $viewerid)) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'view grades');
+        }
+        $viewhidden = has_capability('moodle/grade:viewhidden', $ctx, $viewerid);
+        $items = \grade_item::fetch_all(['courseid' => $courseid] + $filter) ?: [];
+        uasort($items, static fn($a, $b) => ($a->sortorder ?? 0) <=> ($b->sortorder ?? 0));
+        $modinfo = $viewhidden ? null : get_fast_modinfo($courseid, $viewerid);
+        $out = [];
+        foreach ($items as $item) {
+            if (!$viewhidden) {
+                if ($item->is_hidden()) {
+                    continue;
+                }
+                if ($item->itemtype === 'mod') {
+                    $instances = $modinfo->get_instances_of((string) $item->itemmodule);
+                    $cm = $instances[(int) $item->iteminstance] ?? null;
+                    if (!$cm || !$cm->uservisible) {
+                        continue;
+                    }
+                }
+            }
+            $grade = \grade_grade::fetch(['itemid' => $item->id, 'userid' => $targetid]) ?: null;
+            if ($grade && !$viewhidden) {
+                $grade->grade_item = $item;
+                if ($grade->is_hidden()) {
+                    $grade = null;
+                }
+            }
+            $out[] = [$item, $grade];
+        }
+        return $out;
+    }
+
+    /**
+     * Resolve a forum the user can see (visible, available, mod/forum:viewdiscussion).
+     *
+     * @param int $forumid Forum instance id.
+     * @param int $userid Acting user id.
+     * @return array{0: \stdClass, 1: \cm_info, 2: \context_module}
+     */
+    public static function require_forum(int $forumid, int $userid): array {
+        global $DB;
+        $cm = self::require_instance('forum', $forumid, $userid, 'Forum');
+        $ctx = \context_module::instance($cm->id);
+        if (!has_capability('mod/forum:viewdiscussion', $ctx, $userid)) {
+            throw new \moodle_exception('generalexceptionmessage', 'error', '', "Forum {$forumid} not found");
+        }
+        $forum = $DB->get_record('forum', ['id' => $forumid], '*', MUST_EXIST);
+        return [$forum, $cm, $ctx];
+    }
+
+    /**
+     * Whether the user may see a forum post (private replies, Q&A, groups, timed posts).
+     *
+     * Wraps mod_forum's own forum_user_can_see_post() — the check discuss.php uses.
+     *
+     * @param \stdClass $forum Forum record.
+     * @param \stdClass $discussion Discussion record.
+     * @param \stdClass $post Post record.
+     * @param \cm_info $cm Course module.
+     * @param int $userid Acting user id.
+     * @return bool
+     */
+    public static function forum_post_visible(\stdClass $forum, \stdClass $discussion, \stdClass $post, \cm_info $cm, int $userid): bool {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/forum/lib.php');
+        $user = \core_user::get_user($userid, '*', MUST_EXIST);
+        return forum_user_can_see_post($forum, $discussion, $post, $user, $cm);
+    }
+
+    /**
+     * Whether the user may see a discussion (viewdiscussion, timed, groups).
+     *
+     * @param \stdClass $forum Forum record.
+     * @param \stdClass $discussion Discussion record.
+     * @param \context_module $ctx Forum context.
+     * @param int $userid Acting user id.
+     * @return bool
+     */
+    public static function forum_discussion_visible(\stdClass $forum, \stdClass $discussion, \context_module $ctx, int $userid): bool {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/forum/lib.php');
+        $user = \core_user::get_user($userid, '*', MUST_EXIST);
+        return forum_user_can_see_discussion($forum, $discussion, $ctx, $user);
     }
 }

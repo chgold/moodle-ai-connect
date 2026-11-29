@@ -101,9 +101,14 @@ final class tools_test extends \advanced_testcase {
         $assigngen = $gen->get_plugin_generator('mod_assign');
         $assigngen->create_instance(['course' => $course->id, 'name' => 'Task 1']);
         $assigngen->create_instance(['course' => $course->id, 'name' => 'Task 2']);
+        // SEC-25 (2.2.11): the caller must be able to enter the course — user id 0
+        // (or a user outside the course) no longer lists its assignments.
+        $student = $gen->create_user();
+        $gen->enrol_user($student->id, $course->id, 'student');
+        $this->setUser($student);
 
         $result = (new tools_controller())->execute('moodle.getAssignments',
-            ['courseid' => $course->id], 0, 'read');
+            ['courseid' => $course->id], (int) $student->id, 'read');
 
         $this->assertCount(2, $result);
         $this->assertSame('Task 1', $result[0]['name']);

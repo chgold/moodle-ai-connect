@@ -4,6 +4,39 @@ All notable changes to `local_aiconnect` are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+
+## [2.2.11] — 2026-11-29
+
+### Security
+- **SEC-25: the tools now run the same view checks as Moodle's own pages.**
+  Several read tools called the database or a Moodle API directly and skipped
+  the checks the page does first (`require_login($course, false, $cm)` and the
+  module's own rules). A student's agent could read things the student cannot
+  open in Moodle:
+  - `getCourse` returned a hidden course; now the course information rule
+    (`can_view_course_info`) applies and a hidden course answers "invalid course".
+  - `getCourses` / `getEnrollments` listed hidden courses the student is
+    enrolled in; now the "My courses" rule applies.
+  - `getAssignments` listed every assignment of any course id, hidden ones
+    included; now the course must be accessible and only visible, available
+    assignments are listed.
+  - `getGrades` showed hidden grade items, hidden grades and items of hidden
+    activities; now the user grade report rules apply (`moodle/grade:view`,
+    `moodle/grade:viewhidden`).
+  - `getForumDiscussions` / `getForumPosts` / `searchForumPosts` read hidden
+    forums, other groups' discussions, timed posts and **private replies to
+    other students**; now `mod/forum:viewdiscussion`, the activity's
+    visibility and `forum_user_can_see_discussion()` /
+    `forum_user_can_see_post()` decide, as on the forum pages.
+  - `downloadCourseFile` read any file id of an accessible course, including
+    **another student's assignment submission**; now only the content/intro
+    files of an activity the user can see (what `getCourseFiles` lists).
+  - `getCourseModules`, `getModuleContent`, `getCourseFiles` accepted a
+    suspended enrolment and a hidden course; now the `require_login` rule
+    (active enrolment, course visibility) and the module's `:view` capability
+    apply.
+  A refused target answers like a missing one, so the tool does not reveal it.
+
 ## [2.2.10] — 2026-11-20
 
 ### Changed

@@ -24,6 +24,8 @@
 
 namespace local_aiconnect\module;
 
+use local_aiconnect\local\activity_access;
+
 defined('MOODLE_INTERNAL') || die();
 
 /**
@@ -177,7 +179,9 @@ class content_module extends module_base {
 
         $modinfo = get_fast_modinfo((int) $cm->course, $userid);
         $cminfo = $modinfo->get_cm($cmid);
-        if (!$cminfo->uservisible) {
+        // SEC-25: visible + available AND the module's own :view capability
+        // (require_login($course, false, $cm) + mod/{modname}:view).
+        if (!activity_access::cm_viewable($cminfo, (string) $cm->modname, $userid)) {
             throw new \moodle_exception('nopermissions', 'error', '', 'view this activity');
         }
 
@@ -221,7 +225,7 @@ class content_module extends module_base {
 
         $rows = [];
         foreach ($modinfo->get_cms() as $cm) {
-            if (!$cm->uservisible) {
+            if (!activity_access::cm_viewable($cm, (string) $cm->modname, $userid)) {
                 continue;
             }
 
@@ -268,11 +272,29 @@ class content_module extends module_base {
         if (!$filecontext) {
             throw new \moodle_exception('filenotfound', 'error');
         }
-        $coursecontext = $filecontext->get_course_context(false);
-        if (!$coursecontext) {
-            throw new \moodle_exception('nopermissions', 'error', '', 'read this file');
+        // SEC-25: only the files getCourseFiles lists — the content/intro area of
+        // an activity the user can see (pluginfile.php rules). A raw file id must
+        // not reach another student's submission, a hidden activity or a private
+        // area of the same course.
+        if (
+            !($filecontext instanceof \context_module)
+                || !in_array($file->get_filearea(), ['content', 'intro'], true)
+        ) {
+            throw new \moodle_exception('filenotfound', 'error');
         }
-        $this->require_course_access((int) $coursecontext->instanceid, $userid);
+        $cm = get_coursemodule_from_id('', (int) $filecontext->instanceid, 0, false, IGNORE_MISSING);
+        if (!$cm || $file->get_component() !== 'mod_' . $cm->modname) {
+            throw new \moodle_exception('filenotfound', 'error');
+        }
+        $this->require_course_access((int) $cm->course, $userid);
+        try {
+            $cminfo = get_fast_modinfo((int) $cm->course, $userid)->get_cm((int) $cm->id);
+        } catch (\moodle_exception $e) {
+            throw new \moodle_exception('filenotfound', 'error');
+        }
+        if (!activity_access::cm_viewable($cminfo, (string) $cm->modname, $userid)) {
+            throw new \moodle_exception('filenotfound', 'error');
+        }
 
         $extension = strtolower(pathinfo($file->get_filename(), PATHINFO_EXTENSION));
         if (!in_array($extension, self::TEXT_EXTENSIONS, true)) {
@@ -322,29 +344,39 @@ class content_module extends module_base {
     protected function execute_getForumDiscussions(array $params, array $context = []): array {
         global $DB;
 
-        $forumid = $this->clean_required($params, 'forumid', PARAM_INT);
+        $forumid = (int) $this->clean_required($params, 'forumid', PARAM_INT);
         $limit = (int) $this->clean_optional($params, 'limit', PARAM_INT, 20);
         $userid = (int) ($context['userid'] ?? 0);
 
-        $forum = $DB->get_record('forum', ['id' => $forumid], '*', MUST_EXIST);
-        $this->require_course_access((int) $forum->course, $userid);
+        // SEC-25: mod/forum/view.php — the forum activity must be visible and
+        // available to the user, with mod/forum:viewdiscussion; each discussion
+        // must pass the timed-post and separate-groups rules.
+        [$forum, $cm, $ctx] = activity_access::require_forum($forumid, $userid);
 
-        $discussions = $DB->get_records(
+        $rows = $DB->get_records(
             'forum_discussions',
             ['forum' => $forumid],
             'timemodified DESC',
-            'id,name,userid,timemodified,timestart,pinned',
-            0,
-            max(1, $limit)
+            '*'
         );
 
-        return array_values(array_map(static fn($d) => [
-            'id'           => (int) $d->id,
-            'name'         => $d->name,
-            'userid'       => (int) $d->userid,
-            'timemodified' => (int) $d->timemodified,
-            'pinned'       => (bool) $d->pinned,
-        ], $discussions));
+        $out = [];
+        foreach ($rows as $d) {
+            if (!activity_access::forum_discussion_visible($forum, $d, $ctx, $userid)) {
+                continue;
+            }
+            $out[] = [
+                'id'           => (int) $d->id,
+                'name'         => $d->name,
+                'userid'       => (int) $d->userid,
+                'timemodified' => (int) $d->timemodified,
+                'pinned'       => (bool) $d->pinned,
+            ];
+            if (count($out) >= max(1, $limit)) {
+                break;
+            }
+        }
+        return $out;
     }
 
     /**
@@ -357,31 +389,47 @@ class content_module extends module_base {
     protected function execute_getForumPosts(array $params, array $context = []): array {
         global $DB;
 
-        $discussionid = $this->clean_required($params, 'discussionid', PARAM_INT);
+        $discussionid = (int) $this->clean_required($params, 'discussionid', PARAM_INT);
         $limit = (int) $this->clean_optional($params, 'limit', PARAM_INT, 50);
         $userid = (int) ($context['userid'] ?? 0);
 
-        $discussion = $DB->get_record('forum_discussions', ['id' => $discussionid], '*', MUST_EXIST);
-        $this->require_course_access((int) $discussion->course, $userid);
+        // SEC-25: mod/forum/discuss.php — parent forum visible + the discussion
+        // visible to the user, then forum_user_can_see_post() per post (private
+        // replies, Q&A "post first", deleted posts).
+        $discussion = $DB->get_record('forum_discussions', ['id' => $discussionid], '*', IGNORE_MISSING);
+        if (!$discussion) {
+            throw new \moodle_exception('generalexceptionmessage', 'error', '', "Discussion {$discussionid} not found");
+        }
+        try {
+            [$forum, $cm, $ctx] = activity_access::require_forum((int) $discussion->forum, $userid);
+        } catch (\moodle_exception $e) {
+            throw new \moodle_exception('generalexceptionmessage', 'error', '', "Discussion {$discussionid} not found");
+        }
+        if (!activity_access::forum_discussion_visible($forum, $discussion, $ctx, $userid)) {
+            throw new \moodle_exception('generalexceptionmessage', 'error', '', "Discussion {$discussionid} not found");
+        }
 
-        $posts = $DB->get_records(
-            'forum_posts',
-            ['discussion' => $discussionid],
-            'created ASC',
-            'id,parent,userid,created,modified,subject,message',
-            0,
-            max(1, $limit)
-        );
+        $posts = $DB->get_records('forum_posts', ['discussion' => $discussionid], 'created ASC');
 
-        return array_values(array_map(static fn($p) => [
-            'id'       => (int) $p->id,
-            'parent'   => (int) $p->parent,
-            'userid'   => (int) $p->userid,
-            'subject'  => $p->subject,
-            'message'  => strip_tags($p->message),
-            'created'  => (int) $p->created,
-            'modified' => (int) $p->modified,
-        ], $posts));
+        $out = [];
+        foreach ($posts as $p) {
+            if (!activity_access::forum_post_visible($forum, $discussion, $p, $cm, $userid)) {
+                continue;
+            }
+            $out[] = [
+                'id'       => (int) $p->id,
+                'parent'   => (int) $p->parent,
+                'userid'   => (int) $p->userid,
+                'subject'  => $p->subject,
+                'message'  => strip_tags($p->message),
+                'created'  => (int) $p->created,
+                'modified' => (int) $p->modified,
+            ];
+            if (count($out) >= max(1, $limit)) {
+                break;
+            }
+        }
+        return $out;
     }
 
     /**
@@ -394,34 +442,65 @@ class content_module extends module_base {
     protected function execute_searchForumPosts(array $params, array $context = []): array {
         global $DB;
 
-        $courseid = $this->clean_required($params, 'courseid', PARAM_INT);
+        $courseid = (int) $this->clean_required($params, 'courseid', PARAM_INT);
         $search = $this->clean_required($params, 'search', PARAM_TEXT);
         $limit = (int) $this->clean_optional($params, 'limit', PARAM_INT, 20);
         $userid = (int) ($context['userid'] ?? 0);
         $this->require_course_access($courseid, $userid);
 
-        // Scoped to the course by joining through discussions, so the search
-        // can never reach posts in a course the caller cannot access.
+        // SEC-25: only forums the user can see (visible, available,
+        // mod/forum:viewdiscussion), and each hit passes the same post rules as
+        // the forum's own search (private replies, groups, Q&A, timed posts).
+        $forums = [];
+        foreach (activity_access::visible_instances('forum', $courseid, $userid) as $forumid => $cm) {
+            if (has_capability('mod/forum:viewdiscussion', \context_module::instance($cm->id), $userid)) {
+                $forums[(int) $forumid] = $cm;
+            }
+        }
+        if (!$forums) {
+            return [];
+        }
+        [$insql, $inparams] = $DB->get_in_or_equal(array_keys($forums), SQL_PARAMS_NAMED);
         $like = $DB->sql_like('p.message', ':search', false);
-        $sql = "SELECT p.id, p.discussion, p.userid, p.subject, p.message, p.created
+        $sql = "SELECT p.*
                   FROM {forum_posts} p
                   JOIN {forum_discussions} d ON d.id = p.discussion
-                 WHERE d.course = :courseid AND {$like}
+                 WHERE d.course = :courseid AND d.forum {$insql} AND {$like}
               ORDER BY p.created DESC";
 
-        $posts = $DB->get_records_sql($sql, [
+        $rs = $DB->get_recordset_sql($sql, [
             'courseid' => $courseid,
             'search'   => '%' . $DB->sql_like_escape($search) . '%',
-        ], 0, max(1, $limit));
+        ] + $inparams);
 
-        return array_values(array_map(static fn($p) => [
-            'id'           => (int) $p->id,
-            'discussionid' => (int) $p->discussion,
-            'userid'       => (int) $p->userid,
-            'subject'      => $p->subject,
-            'message'      => strip_tags($p->message),
-            'created'      => (int) $p->created,
-        ], $posts));
+        $out = [];
+        $forumrecs = [];
+        $discussions = [];
+        foreach ($rs as $p) {
+            if (!isset($discussions[$p->discussion])) {
+                $discussions[$p->discussion] = $DB->get_record('forum_discussions', ['id' => $p->discussion]);
+            }
+            $d = $discussions[$p->discussion];
+            if (!isset($forumrecs[$d->forum])) {
+                $forumrecs[$d->forum] = $DB->get_record('forum', ['id' => $d->forum]);
+            }
+            if (!activity_access::forum_post_visible($forumrecs[$d->forum], $d, $p, $forums[(int) $d->forum], $userid)) {
+                continue;
+            }
+            $out[] = [
+                'id'           => (int) $p->id,
+                'discussionid' => (int) $p->discussion,
+                'userid'       => (int) $p->userid,
+                'subject'      => $p->subject,
+                'message'      => strip_tags($p->message),
+                'created'      => (int) $p->created,
+            ];
+            if (count($out) >= max(1, $limit)) {
+                break;
+            }
+        }
+        $rs->close();
+        return $out;
     }
 
     /**
@@ -431,13 +510,10 @@ class content_module extends module_base {
      * @param int $userid   Acting user ID.
      */
     private function require_course_access(int $courseid, int $userid): void {
-        $coursecontext = \context_course::instance($courseid, IGNORE_MISSING);
-        if (!$coursecontext) {
-            throw new \moodle_exception('invalidcourseid', 'error');
-        }
-        if (!is_enrolled($coursecontext, $userid) && !has_capability('moodle/course:view', $coursecontext, $userid)) {
-            throw new \moodle_exception('nopermissions', 'error', '', 'access this course');
-        }
+        // SEC-25: the require_login($course) rule (active enrolment, course
+        // visibility, guest access) instead of a bare is_enrolled() check, which
+        // also accepted suspended enrolments and hidden courses.
+        activity_access::require_course($courseid, $userid);
     }
 
     /**
