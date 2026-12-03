@@ -317,6 +317,33 @@ class learning_module extends module_base {
     }
 
     /**
+     * Resolve the activity, answering a structured error instead of an exception.
+     *
+     * A wrong id, another activity type or a hidden activity answer not_found (404); a course
+     * the user may not enter answers forbidden (403) — the same messages as the site.
+     *
+     * @param array  $params Request.
+     * @param string $modname Module.
+     * @param string $idkey Instance id key.
+     * @param int    $userid Caller.
+     * @param string $label Label.
+     * @return \cm_info|array cm, or an error array.
+     */
+    private function resolve_cm(array $params, string $modname, string $idkey, int $userid, string $label) {
+        try {
+            return $this->resolve_cm_raw($params, $modname, $idkey, $userid, $label);
+        } catch (\invalid_parameter_exception $e) {
+            throw $e;
+        } catch (\moodle_exception $e) {
+            if ($e->errorcode === 'nopermissions' || $e->errorcode === 'requireloginerror') {
+                return $this->error('forbidden', 'You do not have access to this course.') + ['statusCode' => 403];
+            }
+            return $this->error('not_found', "{$label} not found (pass the cmid of a {$modname} activity from getCourseModules)")
+                + ['statusCode' => 404];
+        }
+    }
+
+    /**
      * Resolve cmid / instance id to a cm the user can see.
      *
      * @param array  $params Request.
@@ -326,7 +353,7 @@ class learning_module extends module_base {
      * @param string $label Label.
      * @return \cm_info
      */
-    private function resolve_cm(array $params, string $modname, string $idkey, int $userid, string $label): \cm_info {
+    private function resolve_cm_raw(array $params, string $modname, string $idkey, int $userid, string $label): \cm_info {
         $cmid = (int) $this->clean_optional($params, 'cmid', PARAM_INT, 0);
         if ($cmid > 0) {
             return activity_access::require_cmid($modname, $cmid, $userid, $label);
@@ -349,6 +376,9 @@ class learning_module extends module_base {
         global $DB;
         $userid = (int) ($context['userid'] ?? 0);
         $cm = $this->resolve_cm($params, 'book', 'bookid', $userid, 'Book');
+        if (is_array($cm)) {
+            return $cm;
+        }
         $book = $DB->get_record('book', ['id' => $cm->instance], 'id, name, intro', MUST_EXIST);
         // mod/book/view.php: hidden chapters only for mod/book:viewhiddenchapters.
         $hidden = has_capability('mod/book:viewhiddenchapters', \context_module::instance($cm->id), $userid);
@@ -391,6 +421,9 @@ class learning_module extends module_base {
         require_once($CFG->dirroot . '/mod/lesson/locallib.php');
         $userid = (int) ($context['userid'] ?? 0);
         $cm = $this->resolve_cm($params, 'lesson', 'lessonid', $userid, 'Lesson');
+        if (is_array($cm)) {
+            return $cm;
+        }
         $record = $DB->get_record('lesson', ['id' => $cm->instance], '*', MUST_EXIST);
         $manage = has_capability('mod/lesson:manage', \context_module::instance($cm->id), $userid);
         if (!$manage) {
@@ -445,6 +478,9 @@ class learning_module extends module_base {
         require_once($CFG->dirroot . '/mod/wiki/locallib.php');
         $userid = (int) ($context['userid'] ?? 0);
         $cm = $this->resolve_cm($params, 'wiki', 'wikiid', $userid, 'Wiki');
+        if (is_array($cm)) {
+            return $cm;
+        }
         // wiki_user_can_view() is the wiki's own rule (group mode, individual
         // wikis, mod/wiki:viewpage / managewiki) and reads the session user.
         if ((int) $USER->id !== $userid) {
@@ -491,6 +527,9 @@ class learning_module extends module_base {
         global $DB;
         $userid = (int) ($context['userid'] ?? 0);
         $cm = $this->resolve_cm($params, 'glossary', 'glossaryid', $userid, 'Glossary');
+        if (is_array($cm)) {
+            return $cm;
+        }
         $glossary = $DB->get_record('glossary', ['id' => $cm->instance], 'id, name, intro', MUST_EXIST);
         $limit = max(1, min(200, (int) $this->clean_optional($params, 'limit', PARAM_INT, 50)));
         $search = trim((string) $this->clean_optional($params, 'search', PARAM_TEXT, ''));
