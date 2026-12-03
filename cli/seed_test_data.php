@@ -175,8 +175,9 @@ function aiconnect_seed_assignment(int $courseid, string $name): \stdClass {
         'requireallteammemberssubmit' => 0,
         'teamsubmissiongroupingid' => 0,
         'blindmarking' => 0,
-        'attemptreopenmethod' => 'none',
-        'maxattempts' => -1,
+        // "No additional attempts": 'none' up to Moodle 4.4; Moodle 4.5 removed it (mod_assign 2024042201).
+        'attemptreopenmethod' => ((int) get_config('mod_assign', 'version') >= 2024042201) ? 'untilpass' : 'none',
+        'maxattempts' => ((int) get_config('mod_assign', 'version') >= 2024042201) ? 1 : -1,
         'markingworkflow' => 0,
         'markinganonymous' => 0,
         'markingallocation' => 0,
