@@ -14,6 +14,9 @@ semantic versioning.
   and `getJoinUrl` accepts `bigbluebuttonbnid` (same access check) as well as `cmid`.
 - **`hvp.getContentParameters` needed an id no tool returned.** It now accepts `h5pactivityid`, and
   `hvp.getContent` returns the deployed `h5pid`. The editor-only permission check is unchanged.
+- **`bigbluebutton.getJoinUrl` answers room states as structured errors**: `meeting_not_open` /
+  `meeting_closed` (409, with the opening / closing time) and `forbidden` (403) instead of a generic
+  exception, so the agent can tell the user why it cannot join.
 
 ## [2.2.11] — 2026-11-29
 

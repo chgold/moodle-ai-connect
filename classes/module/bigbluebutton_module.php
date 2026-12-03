@@ -323,14 +323,17 @@ class bigbluebutton_module extends module_base {
         }
         $groupid = $this->resolve_group($instance, $groupid, $userid);
         $instance->set_group_id($groupid);
+        // The room page states, as structured answers (not exceptions): the agent can tell the user why.
         if (!$instance->can_join()) {
-            throw new \moodle_exception('nopermissions', 'error', '', 'join this BigBlueButton meeting');
+            return ['error' => 'forbidden', 'statusCode' => 403, 'message' => 'You may not join this BigBlueButton meeting.'];
         }
         if ($instance->before_start_time()) {
-            throw new \moodle_exception('generalexceptionmessage', 'error', '', 'This BigBlueButton meeting has not opened yet');
+            return ['error' => 'meeting_not_open', 'statusCode' => 409, 'message' => 'This BigBlueButton meeting has not opened yet.',
+                'openingtime' => (int) $instance->get_instance_var('openingtime')];
         }
         if ($instance->has_ended()) {
-            throw new \moodle_exception('generalexceptionmessage', 'error', '', 'This BigBlueButton meeting has closed');
+            return ['error' => 'meeting_closed', 'statusCode' => 409, 'message' => 'This BigBlueButton meeting has closed.',
+                'closingtime' => (int) $instance->get_instance_var('closingtime')];
         }
         $url = $instance->get_join_url();
         if ($groupid) {
