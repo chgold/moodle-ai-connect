@@ -5,6 +5,16 @@ All notable changes to `local_aiconnect` are documented here. Format follows
 semantic versioning.
 
 
+## [2.2.12] — 2026-12-03
+
+### Fixed
+- **`bigbluebutton.getJoinUrl` could not be used from the meeting lists.** `listCourseMeetings` and
+  `searchMeetings` returned only the activity id, while `getJoinUrl` required the course-module id, so
+  agents passed the activity id and got "course module not found". The lists now also return `cmid`,
+  and `getJoinUrl` accepts `bigbluebuttonbnid` (same access check) as well as `cmid`.
+- **`hvp.getContentParameters` needed an id no tool returned.** It now accepts `h5pactivityid`, and
+  `hvp.getContent` returns the deployed `h5pid`. The editor-only permission check is unchanged.
+
 ## [2.2.11] — 2026-11-29
 
 ### Security

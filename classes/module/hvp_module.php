@@ -66,9 +66,13 @@ class hvp_module extends module_base {
             'required_scope' => 'read', 'requires_capability' => $cap,
         ]);
         $this->register_tool('getContentParameters', [
-            'description'         => 'Get the raw H5P parameters (jsoncontent) of a deployed H5P content record',
-            'input_schema'        => ['type' => 'object', 'required' => ['h5pid'],
-                'properties' => ['h5pid' => ['type' => 'integer', 'description' => 'mdl_h5p content id']]],
+            'description'         => 'Get the raw H5P parameters (jsoncontent) of a deployed H5P content record. '
+                . 'Give h5pactivityid (the "id" of an H5P activity) or h5pid (the "h5pid" returned by getContent).',
+            'input_schema'        => ['type' => 'object',
+                'properties' => [
+                    'h5pactivityid' => ['type' => 'integer', 'description' => 'H5P activity id (the "id" in getContentByCourse)'],
+                    'h5pid' => ['type' => 'integer', 'description' => 'Deployed H5P content id (the "h5pid" in getContent)'],
+                ]],
             'required_scope' => 'read', 'requires_capability' => $cap,
         ]);
         $this->register_tool('getContentEmbedCode', [
@@ -200,7 +204,7 @@ class hvp_module extends module_base {
         [$a, $cm] = $this->activity_for($id, (int) ($context['userid'] ?? 0));
         return [
             'id' => (int) $a->id, 'name' => $a->name, 'course' => (int) $a->course,
-            'cmid' => (int) $cm->id, 'grade' => (int) $a->grade,
+            'cmid' => (int) $cm->id, 'h5pid' => self::deployed_h5pid((int) $cm->id), 'grade' => (int) $a->grade,
             'tracking' => (bool) $a->enabletracking, 'grademethod' => (int) $a->grademethod,
             'reviewmode' => (int) $a->reviewmode,
         ];
@@ -316,7 +320,20 @@ class hvp_module extends module_base {
     protected function execute_getContentParameters(array $params, array $context = []): array {
         global $DB;
         $userid = (int) ($context['userid'] ?? 0);
-        $h5pid = $this->clean_required($params, 'h5pid', PARAM_INT);
+        $activityid = (int) $this->clean_optional($params, 'h5pactivityid', PARAM_INT, 0);
+        if ($activityid > 0) {
+            [, $cm] = $this->activity_for($activityid, $userid);
+            $h5pid = self::deployed_h5pid((int) $cm->id);
+            if ($h5pid === null) {
+                $msg = "H5P activity {$activityid} has no deployed content yet (open it once in Moodle to deploy it)";
+                throw new \moodle_exception('generalexceptionmessage', 'error', '', $msg);
+            }
+        } else {
+            $h5pid = (int) $this->clean_optional($params, 'h5pid', PARAM_INT, 0);
+            if ($h5pid <= 0) {
+                return ['error' => 'invalid_parameter', 'message' => 'Give h5pactivityid or h5pid (from getContent).'];
+            }
+        }
         $r = $DB->get_record('h5p', ['id' => $h5pid], 'id,jsoncontent,mainlibraryid,pathnamehash', IGNORE_MISSING);
         if (!$r) {
             throw new \moodle_exception('generalexceptionmessage', 'error', '', "H5P content {$h5pid} not found");
@@ -329,6 +346,27 @@ class hvp_module extends module_base {
             'library' => $lib ? ($lib->machinename . ' ' . $lib->majorversion . '.' . $lib->minorversion) : null,
             'parameters' => json_decode($r->jsoncontent, true),
         ];
+    }
+
+    /**
+     * The mdl_h5p id of an H5P activity's package, once Moodle deployed it (first view), else null.
+     *
+     * @param int $cmid Course module id of the h5pactivity.
+     * @return int|null
+     */
+    private static function deployed_h5pid(int $cmid): ?int {
+        global $DB;
+        $ctx = \context_module::instance($cmid, IGNORE_MISSING);
+        if (!$ctx) {
+            return null;
+        }
+        foreach (get_file_storage()->get_area_files($ctx->id, 'mod_h5pactivity', 'package', 0, 'id', false) as $file) {
+            $id = $DB->get_field('h5p', 'id', ['pathnamehash' => $file->get_pathnamehash()]);
+            if ($id) {
+                return (int) $id;
+            }
+        }
+        return null;
     }
 
     /**

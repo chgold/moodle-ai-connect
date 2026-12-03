@@ -80,9 +80,14 @@ class bigbluebutton_module extends module_base {
         ]);
 
         $this->register_tool('getJoinUrl', [
-            'description'         => 'Get the join URL for a BigBlueButton meeting for the current user',
-            'input_schema'        => ['type' => 'object', 'required' => ['cmid'],
-                'properties' => ['cmid' => ['type' => 'integer', 'description' => 'Course module ID'], 'groupid' => ['type' => 'integer']]],
+            'description'         => 'Get the join URL for a BigBlueButton meeting for the current user. '
+                . 'Give bigbluebuttonbnid (the id returned by listCourseMeetings / searchMeetings) or cmid.',
+            'input_schema'        => ['type' => 'object',
+                'properties' => [
+                    'bigbluebuttonbnid' => ['type' => 'integer', 'description' => 'BigBlueButton activity id (the "id" in listCourseMeetings)'],
+                    'cmid' => ['type' => 'integer', 'description' => 'Course module id (the "cmid" in listCourseMeetings)'],
+                    'groupid' => ['type' => 'integer'],
+                ]],
             'required_scope'      => 'read',
             'requires_capability' => $cap,
         ]);
@@ -188,6 +193,7 @@ class bigbluebutton_module extends module_base {
         );
         return array_values(array_map(static fn($r) => [
             'id'          => (int) $r->id,
+            'cmid'        => (int) $visible[(int) $r->id]->id,
             'name'        => $r->name,
             'type'        => (int) $r->type,
             'openingtime' => (int) $r->openingtime,
@@ -219,7 +225,7 @@ class bigbluebutton_module extends module_base {
             if (!isset($visiblebycourse[$cid][(int) $r->id])) {
                 continue;
             }
-            $out[] = ['id' => (int) $r->id, 'name' => $r->name, 'course' => $cid];
+            $out[] = ['id' => (int) $r->id, 'cmid' => (int) $visiblebycourse[$cid][(int) $r->id]->id, 'name' => $r->name, 'course' => $cid];
             if (count($out) >= $limit) {
                 break;
             }
@@ -298,10 +304,19 @@ class bigbluebutton_module extends module_base {
      * applied by Moodle at click time; no BBB server secret is exposed to the agent.
      */
     protected function execute_getJoinUrl(array $params, array $context = []): array {
-        $cmid = $this->clean_required($params, 'cmid', PARAM_INT);
         $groupid = (int) $this->clean_optional($params, 'groupid', PARAM_INT, 0);
         $userid = (int) ($context['userid'] ?? 0);
-        activity_access::require_cmid('bigbluebuttonbn', $cmid, $userid, 'BigBlueButton activity');
+        $bbbid = (int) $this->clean_optional($params, 'bigbluebuttonbnid', PARAM_INT, 0);
+        if ($bbbid > 0) {
+            // Same access check as by cmid: course entry + activity visible to the user.
+            $cmid = (int) activity_access::require_instance('bigbluebuttonbn', $bbbid, $userid, 'BigBlueButton activity')->id;
+        } else {
+            $cmid = (int) $this->clean_optional($params, 'cmid', PARAM_INT, 0);
+            if ($cmid <= 0) {
+                return ['error' => 'invalid_parameter', 'message' => 'Give bigbluebuttonbnid (from listCourseMeetings) or cmid.'];
+            }
+            activity_access::require_cmid('bigbluebuttonbn', $cmid, $userid, 'BigBlueButton activity');
+        }
         $instance = \mod_bigbluebuttonbn\instance::get_from_cmid($cmid);
         if (!$instance) {
             throw new \moodle_exception('generalexceptionmessage', 'error', '', "BigBlueButton activity course module {$cmid} not found");
