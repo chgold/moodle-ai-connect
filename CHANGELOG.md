@@ -17,6 +17,8 @@ semantic versioning.
 - **`bigbluebutton.getJoinUrl` answers room states as structured errors**: `meeting_not_open` /
   `meeting_closed` (409, with the opening / closing time) and `forbidden` (403) instead of a generic
   exception, so the agent can tell the user why it cannot join.
+- **`bigbluebutton.getRecordingDetails` / `getRecordingPlaybackUrl`** answer an unknown or hidden recording
+  with a structured `not_found` (404) instead of a generic exception (same answer for both cases).
 
 ## [2.2.11] — 2026-11-29
 

@@ -411,22 +411,29 @@ class bigbluebutton_module extends module_base {
     }
 
     /**
-     * Load one recording row the user may see, or throw "not found".
+     * Load one recording row the user may see, or null (the caller answers "not found").
      *
      * @param \mod_bigbluebuttonbn\instance $instance Instance.
      * @param string $recordingid BBB recording id.
      * @param int $userid Acting user.
-     * @return \stdClass
+     * @return \stdClass|null
      */
-    private function recording_for(\mod_bigbluebuttonbn\instance $instance, string $recordingid, int $userid): \stdClass {
+    private function recording_for(\mod_bigbluebuttonbn\instance $instance, string $recordingid, int $userid): ?\stdClass {
         global $DB;
         [$where, $args] = $this->recording_filter($instance, $userid);
         $args['rid'] = $recordingid;
         $r = $DB->get_record_select('bigbluebuttonbn_recordings', $where . ' AND recordingid = :rid', $args);
-        if (!$r) {
-            throw new \moodle_exception('generalexceptionmessage', 'error', '', "Recording {$recordingid} not found");
-        }
-        return $r;
+        return $r ?: null;
+    }
+
+    /**
+     * Structured "not found" for a recording the user cannot see or that does not exist (same answer for both).
+     *
+     * @param string $recordingid BBB recording id.
+     * @return array
+     */
+    private static function recording_not_found(string $recordingid): array {
+        return ['error' => 'not_found', 'statusCode' => 404, 'message' => "Recording {$recordingid} not found in this activity."];
     }
 
     protected function execute_listRecordings(array $params, array $context = []): array {
@@ -455,6 +462,9 @@ class bigbluebutton_module extends module_base {
         $recordingid = $this->clean_required($params, 'recordingid', PARAM_TEXT);
         $userid = (int) ($context['userid'] ?? 0);
         $r = $this->recording_for($this->instance_for($bbbid, $userid), (string) $recordingid, $userid);
+        if (!$r) {
+            return self::recording_not_found((string) $recordingid);
+        }
         return [
             'recordingid' => (string) $r->recordingid,
             'status'      => (int) $r->status,
@@ -470,6 +480,9 @@ class bigbluebutton_module extends module_base {
         $recordingid = $this->clean_required($params, 'recordingid', PARAM_TEXT);
         $userid = (int) ($context['userid'] ?? 0);
         $r = $this->recording_for($this->instance_for($bbbid, $userid), (string) $recordingid, $userid);
+        if (!$r) {
+            return self::recording_not_found((string) $recordingid);
+        }
         $imported = ! empty($r->imported) && ! empty($r->importeddata);
         $playbacks = [];
         if ($imported) {
