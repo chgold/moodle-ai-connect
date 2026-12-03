@@ -60,9 +60,16 @@ class core_module extends module_base {
         ]);
 
         $this->register_tool('getAssignments', [
-            'description'    => 'List assignments in a course',
+            'description'    => 'List assignments in a course with their due dates (user overrides applied) and '
+                . 'the calling user\'s own submission status. Dated assignments first, soonest due first.',
             'input_schema'   => ['type' => 'object', 'required' => ['courseid'],
-                'properties' => ['courseid' => ['type' => 'integer']]],
+                'properties' => [
+                    'courseid'  => ['type' => 'integer'],
+                    'due_after' => ['type' => 'integer',
+                        'description' => 'Only assignments due at or after this Unix time (undated ones are left out)'],
+                    'limit'     => ['type' => 'integer', 'description' => 'Maximum assignments (default 20, max 100)'],
+                    'offset'    => ['type' => 'integer', 'description' => 'Skip this many (paging, default 0)'],
+                ]],
             'required_scope' => 'read',
         ]);
 
@@ -157,32 +164,75 @@ class core_module extends module_base {
      * @return array Assignment summaries.
      */
     protected function execute_getAssignments(array $params, array $context = []): array {
-        global $DB;
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/assign/locallib.php');
         $userid = (int) ($context['userid'] ?? 0);
         $courseid = (int) $this->clean_required($params, 'courseid', PARAM_INT);
+        $dueafter = $this->clean_optional($params, 'due_after', PARAM_INT, null);
+        $limit = max(1, min(100, (int) $this->clean_optional($params, 'limit', PARAM_INT, 20)));
+        $offset = max(0, (int) $this->clean_optional($params, 'offset', PARAM_INT, 0));
         // SEC-25: the course must be enterable and only assignments the user can
         // see (visible, available, mod/assign:view) are listed — mod/assign/index.php.
-        activity_access::require_course($courseid, $userid);
+        $course = activity_access::require_course($courseid, $userid);
         $visible = activity_access::visible_instances('assign', $courseid, $userid);
         if (!$visible) {
             return [];
         }
-        [$insql, $inparams] = $DB->get_in_or_equal(array_keys($visible));
-        $assigns = $DB->get_records_select(
-            'assign',
-            "id {$insql}",
-            $inparams,
-            'duedate ASC',
-            'id,name,intro,duedate,allowsubmissionsfromdate',
-            0,
-            20
-        );
-        return array_values(array_map(static fn($a) => [
-            'id'      => (int) $a->id,
-            'name'    => $a->name,
-            'intro'   => strip_tags($a->intro),
-            'duedate' => (int) $a->duedate,
-        ], $assigns));
+        $rows = [];
+        foreach ($visible as $cm) {
+            $assign = new \assign(\context_module::instance($cm->id), $cm, $course);
+            // The instance as this user sees it: user / group overrides of the
+            // dates applied (mod/assign/view.php shows the same dates).
+            $inst = $assign->get_instance($userid);
+            $duedate = (int) $inst->duedate;
+            if ($dueafter !== null && ($duedate === 0 || $duedate < (int) $dueafter)) {
+                continue;
+            }
+            $rows[] = [
+                'id'                       => (int) $inst->id,
+                'cmid'                     => (int) $cm->id,
+                'name'                     => $inst->name,
+                'intro'                    => strip_tags((string) $inst->intro),
+                'duedate'                  => $duedate,
+                'cutoffdate'               => (int) $inst->cutoffdate,
+                'allowsubmissionsfromdate' => (int) $inst->allowsubmissionsfromdate,
+            ] + $this->own_submission($assign, $inst, $userid, $duedate);
+        }
+        usort($rows, static function (array $a, array $b): int {
+            $ad = $a['duedate'] ?: PHP_INT_MAX;
+            $bd = $b['duedate'] ?: PHP_INT_MAX;
+            return [$ad, $a['id']] <=> [$bd, $b['id']];
+        });
+        return array_slice($rows, $offset, $limit);
+    }
+
+    /**
+     * The caller's own submission state for one assignment (never another user's).
+     *
+     * @param \assign    $assign Assignment.
+     * @param \stdClass  $inst Instance with the user's overrides.
+     * @param int        $userid Caller.
+     * @param int        $duedate Effective due date.
+     * @return array submission_status (none|new|draft|submitted|reopened), submitted_at, overdue.
+     */
+    private function own_submission(\assign $assign, \stdClass $inst, int $userid, int $duedate): array {
+        $submission = null;
+        try {
+            if (!empty($inst->teamsubmission)) {
+                $submission = $assign->get_group_submission($userid, 0, false);
+            } else {
+                $submission = $assign->get_user_submission($userid, false);
+            }
+        } catch (\Throwable $e) {
+            $submission = null;
+        }
+        $status = $submission ? (string) $submission->status : 'none';
+        $submitted = $status === ASSIGN_SUBMISSION_STATUS_SUBMITTED;
+        return [
+            'submission_status' => $status,
+            'submitted_at'      => $submitted ? (int) $submission->timemodified : null,
+            'overdue'           => !$submitted && $duedate > 0 && $duedate < time(),
+        ];
     }
 
     /**

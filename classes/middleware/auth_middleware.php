@@ -128,6 +128,24 @@ class auth_middleware {
      * @param int    $perhour   Per-hour cap.
      */
     private static function enforce_window(string $key, int $perminute, int $perhour): void {
+        $over = self::consume_window($key, $perminute, $perhour);
+        if ($over !== null) {
+            http::json_exit(429, $over);
+        }
+    }
+
+    /**
+     * Count one request against a sliding-window bucket without exiting.
+     *
+     * Shared by the REST path ({@see enforce_window()}) and the in-process
+     * gateway ({@see \local_aiconnect\module\module_registry::call_as()}).
+     *
+     * @param string $key       Lookup key (bearer token, `ip:*` or `inproc:*` bucket).
+     * @param int    $perminute Per-minute cap.
+     * @param int    $perhour   Per-hour cap.
+     * @return array|null Null when allowed; the 429 payload when the cap is reached.
+     */
+    public static function consume_window(string $key, int $perminute, int $perhour): ?array {
         global $DB;
         $now = time();
 
@@ -143,11 +161,11 @@ class auth_middleware {
 
             if ($rec && (int) $rec->windowstart === $windowstart) {
                 if ((int) $rec->requestcount >= $limit) {
-                    http::json_exit(429, [
+                    return [
                         'error'  => 'rate_limit_exceeded',
                         'window' => $windowtype,
                         'limit'  => $limit,
-                    ]);
+                    ];
                 }
                 $DB->set_field(
                     'local_aiconnect_ratelimits',
@@ -174,5 +192,6 @@ class auth_middleware {
                 $transaction->rollback($e instanceof \Exception ? $e : new \Exception($e->getMessage()));
             }
         }
+        return null;
     }
 }

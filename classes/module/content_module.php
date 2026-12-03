@@ -25,6 +25,7 @@
 namespace local_aiconnect\module;
 
 use local_aiconnect\local\activity_access;
+use local_aiconnect\local\document_text;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -84,8 +85,9 @@ class content_module extends module_base {
         ]);
 
         $this->register_tool('downloadCourseFile', [
-            'description'    => 'Read the text content of a course file (txt, csv, json, xml, md, log). '
-                . 'Binary files such as images, archives and PDFs are refused — use getCourseFiles for their URLs.',
+            'description'    => 'Read the text content of a course file: text formats (txt, csv, json, xml, md, log) '
+                . 'and documents (docx, pptx, odt, odp; pdf when the site can convert it). '
+                . 'Images, archives and other binaries are refused — use getCourseFiles for their URLs.',
             'input_schema'   => ['type' => 'object', 'required' => ['fileid'],
                 'properties' => [
                     'fileid'    => ['type' => 'integer', 'description' => 'File ID from getCourseFiles'],
@@ -297,20 +299,21 @@ class content_module extends module_base {
         }
 
         $extension = strtolower(pathinfo($file->get_filename(), PATHINFO_EXTENSION));
-        if (!in_array($extension, self::TEXT_EXTENSIONS, true)) {
+        $istext = in_array($extension, self::TEXT_EXTENSIONS, true);
+        if (!$istext && !document_text::can_extract($extension)) {
             throw new \moodle_exception(
                 'invalidargument',
                 'error',
                 '',
                 null,
-                'File is not a text file (.' . $extension . '). Use getCourseFiles for its URL.'
+                'This file type (.' . $extension . ') cannot be read as text here. Use getCourseFiles for its URL.'
             );
         }
 
         $maxbytes = (int) $this->clean_optional($params, 'max_bytes', PARAM_INT, self::DEFAULT_MAX_BYTES);
         $maxbytes = max(1, min($maxbytes, self::MAX_BYTES_LIMIT));
 
-        $content = (string) $file->get_content();
+        $content = $istext ? (string) $file->get_content() : document_text::extract($file, $extension, $maxbytes);
         $truncated = strlen($content) > $maxbytes;
         if ($truncated) {
             $content = substr($content, 0, $maxbytes);
@@ -369,6 +372,7 @@ class content_module extends module_base {
                 'id'           => (int) $d->id,
                 'name'         => $d->name,
                 'userid'       => (int) $d->userid,
+                'author'       => $this->author_name((int) $d->userid, $ctx, $userid),
                 'timemodified' => (int) $d->timemodified,
                 'pinned'       => (bool) $d->pinned,
             ];
@@ -420,6 +424,7 @@ class content_module extends module_base {
                 'id'       => (int) $p->id,
                 'parent'   => (int) $p->parent,
                 'userid'   => (int) $p->userid,
+                'author'   => $this->author_name((int) $p->userid, $ctx, $userid),
                 'subject'  => $p->subject,
                 'message'  => strip_tags($p->message),
                 'created'  => (int) $p->created,
@@ -491,6 +496,11 @@ class content_module extends module_base {
                 'id'           => (int) $p->id,
                 'discussionid' => (int) $p->discussion,
                 'userid'       => (int) $p->userid,
+                'author'       => $this->author_name(
+                    (int) $p->userid,
+                    \context_module::instance($forums[(int) $d->forum]->id),
+                    $userid
+                ),
                 'subject'      => $p->subject,
                 'message'      => strip_tags($p->message),
                 'created'      => (int) $p->created,
@@ -501,6 +511,30 @@ class content_module extends module_base {
         }
         $rs->close();
         return $out;
+    }
+
+    /** @var array<string, string> Per-request cache of author display names. */
+    private array $authornames = [];
+
+    /**
+     * Display name of a post author, as the forum page shows it to the viewer.
+     *
+     * fullname() with the viewer's moodle/site:viewfullnames in the forum
+     * context (the forum's own rule); never e-mail or other profile fields.
+     *
+     * @param int       $authorid Author user id.
+     * @param \context  $ctx Forum module context.
+     * @param int       $viewerid Calling user.
+     * @return string Display name ('' when the user record is gone).
+     */
+    private function author_name(int $authorid, \context $ctx, int $viewerid): string {
+        $full = has_capability('moodle/site:viewfullnames', $ctx, $viewerid);
+        $key = $authorid . ':' . ($full ? 1 : 0);
+        if (!isset($this->authornames[$key])) {
+            $user = $authorid > 0 ? \core_user::get_user($authorid) : false;
+            $this->authornames[$key] = $user ? fullname($user, $full) : '';
+        }
+        return $this->authornames[$key];
     }
 
     /**
@@ -542,7 +576,8 @@ class content_module extends module_base {
             'extension'         => $extension,
             'mimetype'          => $file->get_mimetype(),
             'filesize'          => (int) $file->get_filesize(),
-            'readable_as_text'  => in_array($extension, self::TEXT_EXTENSIONS, true),
+            'readable_as_text'  => in_array($extension, self::TEXT_EXTENSIONS, true)
+                || document_text::can_extract($extension),
             'cmid'              => $cmid,
             'activity'          => $cmname,
             'url'               => $url->out(false),

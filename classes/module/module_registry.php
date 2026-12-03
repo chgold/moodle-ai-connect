@@ -52,6 +52,7 @@ class module_registry {
     public function __construct() {
         $this->register(new core_module());
         $this->register(new content_module());
+        $this->register(new learning_module());
         $this->register(new bigbluebutton_module());
         $this->register(new hvp_module());
         pro_loader::load($this);
@@ -117,6 +118,107 @@ class module_registry {
         }
         [, $shortname] = explode('.', $toolname, 2);
         return $this->tool_index[$toolname]->execute_tool($shortname, $params, $context);
+    }
+
+    /** @var int Minimum in-process calls per user per minute (an assistant answer may need ~25). */
+    public const INPROCESS_MIN_PER_MINUTE = 150;
+
+    /**
+     * Run a tool in-process as a site user, with every layer the REST path applies.
+     *
+     * For on-site consumers (e.g. an assistant plugin) that call tools without a
+     * bearer token. Layers, in order — the first refusal wins and nothing runs:
+     *   1. not_found     — unknown tool (tool_not_found, 404);
+     *   2. allowed       — optional allow-list of names or "module.*" (tool_not_allowed, 403);
+     *   3. scope         — tool scope vs the granted scope, default "read" (insufficient_scope, 403);
+     *   4. acting user   — in a web request the user must be the session user
+     *                      (acting_user_mismatch, 403); CLI switches the session user for the call;
+     *   5. access        — local/aiconnect:use, not guest / suspended / deleted
+     *                      ({@see \local_aiconnect\local\connect_access::can_connect()}) (access_denied, 403);
+     *   6. block         — AI Connect user block (user_blocked, 403);
+     *   7. rate limit    — own per-user bucket "inproc:u:{id}" (rate_limit_exceeded, 429);
+     *   8. the tool      — Moodle's own rules for that user (enrolment, visibility, :view).
+     *
+     * @param int    $userid   Acting user id.
+     * @param string $toolname Fully-qualified tool name.
+     * @param array  $params   Tool arguments.
+     * @param array  $options  allowed (string[]), scope (string, default 'read'), clientid (string).
+     * @return array Tool result; refusals carry error + message + statusCode + layer.
+     */
+    public function call_as(int $userid, string $toolname, array $params, array $options = []): array {
+        global $USER;
+        $refuse = static function (string $layer, string $error, int $status, string $message): array {
+            return ['error' => $error, 'message' => $message, 'statusCode' => $status, 'layer' => $layer];
+        };
+        if (!str_contains($toolname, '.') || !isset($this->tool_index[$toolname])) {
+            return $refuse('not_found', 'tool_not_found', 404, "Unknown tool: {$toolname}");
+        }
+        if (array_key_exists('allowed', $options) && !self::is_allowed($toolname, (array) $options['allowed'])) {
+            return $refuse('allowed', 'tool_not_allowed', 403, 'This tool is not allowed for this caller.');
+        }
+        $scope = (string) ($options['scope'] ?? 'read');
+        $toolscope = $this->get_tool_scope($toolname);
+        if ($toolscope !== 'read' && !preg_match('/\b(write|admin)\b/', $scope)) {
+            return $refuse('scope', 'insufficient_scope', 403, 'This tool requires write scope.');
+        }
+        $switch = false;
+        if ($userid <= 0) {
+            return $refuse('access', 'access_denied', 403, 'This user may not use AI Connect.');
+        }
+        if ((int) ($USER->id ?? 0) !== $userid) {
+            if (!(defined('CLI_SCRIPT') && CLI_SCRIPT)) {
+                return $refuse('acting_user', 'acting_user_mismatch', 403, 'Tools run only as the signed-in user.');
+            }
+            $switch = true;
+        }
+        if (!\local_aiconnect\local\connect_access::can_connect($userid)) {
+            return $refuse('access', 'access_denied', 403, 'This user may not use AI Connect.');
+        }
+        if (\local_aiconnect\service\user_blocking::is_user_blocked($userid)) {
+            return $refuse('block', 'user_blocked', 403, 'User is blocked from API access.');
+        }
+        $perminute = max(self::INPROCESS_MIN_PER_MINUTE, (int) get_config('local_aiconnect', 'ratelimit_minute'));
+        $perhour = max(1000, (int) get_config('local_aiconnect', 'ratelimit_hour'));
+        $over = \local_aiconnect\middleware\auth_middleware::consume_window('inproc:u:' . $userid, $perminute, $perhour);
+        if ($over !== null) {
+            return $refuse('rate_limit', 'rate_limit_exceeded', 429, 'Too many tool calls; try again in a minute.');
+        }
+        $context = [
+            'userid'   => $userid,
+            'scope'    => $scope,
+            'clientid' => (string) ($options['clientid'] ?? 'inprocess'),
+            'inprocess' => true,
+        ];
+        if (!$switch) {
+            return $this->execute($toolname, $params, $context);
+        }
+        $previous = $USER;
+        \core\session\manager::set_user(get_complete_user_data('id', $userid));
+        try {
+            return $this->execute($toolname, $params, $context);
+        } finally {
+            \core\session\manager::set_user($previous);
+        }
+    }
+
+    /**
+     * Whether a tool is in an allow-list of names or "module.*" prefixes.
+     *
+     * @param string $toolname Fully-qualified tool name.
+     * @param array  $allowed  Allowed entries.
+     * @return bool
+     */
+    public static function is_allowed(string $toolname, array $allowed): bool {
+        foreach ($allowed as $entry) {
+            $entry = (string) $entry;
+            if ($entry === $toolname) {
+                return true;
+            }
+            if (str_ends_with($entry, '.*') && str_starts_with($toolname, substr($entry, 0, -1))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

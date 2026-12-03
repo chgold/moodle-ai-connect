@@ -5,6 +5,33 @@ All notable changes to `local_aiconnect` are documented here. Format follows
 semantic versioning.
 
 
+## [2.2.13] — 2026-12-03
+
+### Added
+- **`moodle.searchCourseContent`** — search the course material the user can see (activity names and
+  descriptions, pages, book chapters, glossary entries) in one course or across all of the user's courses;
+  returns the activity (`cmid`) and a short snippet per hit.
+- **`moodle.getBook`, `moodle.getLesson`, `moodle.getWiki`, `moodle.getGlossary`** — readers for material
+  that lives in child tables. Same rules as the activity pages: hidden book chapters only with
+  `mod/book:viewhiddenchapters`; lesson content pages only (no question pages or answers), and a lesson
+  that is closed, password-protected or depends on another lesson is refused for students; wikis through
+  `wiki_user_can_view()` (group / individual-wiki rules); unapproved glossary entries only for their
+  author or `mod/glossary:approve`.
+- **`moodle.downloadCourseFile` reads documents**: DOCX, PPTX, ODT and ODP text (no external program,
+  size-capped); PDF when `pdftotext` is installed on the server.
+- **`module_registry::call_as($userid, $tool, $args, $options)`** — in-process gateway for on-site
+  consumers with every layer of the REST path: unknown tool, allow-list, scope, acting user = session
+  user, `local/aiconnect:use` (refuses guest / suspended / deleted users), the AI Connect user block, and
+  a per-user rate limit.
+
+### Changed
+- **`moodle.getAssignments`** returns the caller's own `submission_status` (none / new / draft /
+  submitted / reopened), `submitted_at`, `overdue`, `cutoffdate` and `cmid`; dates include the user's
+  overrides; dated assignments come first (soonest first); new `due_after`, `limit` (max 100) and
+  `offset`. Previously at most 20, with undated ones first.
+- **Forum tools** (`getForumDiscussions`, `getForumPosts`, `searchForumPosts`) return the author's
+  display name (`author`, as the forum page shows it; never e-mail).
+
 ## [2.2.12] — 2026-12-03
 
 ### Fixed
