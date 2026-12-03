@@ -32,7 +32,7 @@ defined('MOODLE_INTERNAL') || die();
  * Mirrors the WordPress/XenForo/Ghost model: Pro tool-sets live in separate
  * plugins (local_aiconnectteacher, local_aiconnectstudent, ...) and are loaded
  * into the core registry only when each such plugin is installed AND its own
- * license is valid (or the AICONNECT_EDITION=pro test-server env var is set). Multi-Pro: any subset of known Pro plugins can be
+ * license is valid (or, on a marked test server, AICONNECT_EDITION=pro + AICONNECT_TEST_SERVER=1). Multi-Pro: any subset of known Pro plugins can be
  * installed side-by-side; only those with class_exists() succeed load.
  */
 class pro_loader {
@@ -84,8 +84,8 @@ class pro_loader {
     /**
      * Register every installed + licensed Pro module into the given registry.
      *
-     * Env override (AICONNECT_EDITION=pro) unlocks all Pro modules — used for
-     * dev / test / CI where a real license is not practical. On a live site only
+     * Env override (AICONNECT_EDITION=pro with AICONNECT_TEST_SERVER=1) unlocks all Pro modules —
+     * used for dev / test / CI where a real license is not practical. On a live site only
      * each Pro plugin's own license key unlocks it.
      *
      * @param module_registry $registry Registry being built.
@@ -108,8 +108,10 @@ class pro_loader {
     }
 
     /**
-     * Test-server override: the AICONNECT_EDITION=pro environment variable unlocks
-     * every installed Pro module regardless of license state (DEV / TESTS / CI).
+     * Test-server override: AICONNECT_EDITION=pro unlocks every installed Pro module regardless of
+     * licence state (DEV / TESTS / CI) — but only when the server is also explicitly marked as a test
+     * server with AICONNECT_TEST_SERVER=1 (2.2.15). Both are process environment variables, set in
+     * config.php / the web server of our own test servers; neither is a site setting.
      *
      * The site setting local_aiconnect/edition no longer unlocks anything on a live
      * site (2.2.14): any site admin could set it, so it bypassed the license. Only the
@@ -121,7 +123,7 @@ class pro_loader {
      */
     private static function env_pro(): bool {
         $env = getenv('AICONNECT_EDITION');
-        if (is_string($env) && strtolower($env) === 'pro') {
+        if (is_string($env) && strtolower($env) === 'pro' && getenv('AICONNECT_TEST_SERVER') === '1') {
             return true;
         }
         if (defined('PHPUNIT_TEST') && PHPUNIT_TEST && !self::$ignoreconfigintests) {

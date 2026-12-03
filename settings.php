@@ -81,6 +81,14 @@ if ($hassiteconfig) {
     ));
 
     $settings->add(new admin_setting_configtext(
+        'local_aiconnect/license_grace_hours',
+        get_string('license_grace_hours', 'local_aiconnect'),
+        get_string('license_grace_hours_desc', 'local_aiconnect'),
+        '72',
+        PARAM_INT
+    ));
+
+    $settings->add(new admin_setting_configtext(
         'local_aiconnect/confirmation_ttl',
         get_string('confirmation_ttl', 'local_aiconnect'),
         get_string('confirmation_ttl_desc', 'local_aiconnect'),

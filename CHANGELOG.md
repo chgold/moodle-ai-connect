@@ -5,6 +5,24 @@ All notable changes to `local_aiconnect` are documented here. Format follows
 semantic versioning.
 
 
+## [2.2.15] — 2026-12-03
+
+### Security
+- **Licence: no blind fail-open any more.** Until now, when the licence server could not be reached, any
+  key — also a made-up one that was never sold — unlocked the Pro add-ons, and that verdict was kept with no
+  time limit. Now a Pro add-on stays on during an outage only if the same key was validated successfully for
+  the same product within the grace window (72 hours at most). A key that was never validated, a key that
+  was replaced, or a key the server answered "invalid / expired" gets no grace. After an outage the server is
+  tried again every hour. The cached answer is bound to the key it was given for.
+- New setting **Licence grace when the licence server is unreachable (hours)** (`license_grace_hours`,
+  default 72): can be lowered (0 = off), values above 72 are treated as 72.
+- **The `AICONNECT_EDITION=pro` environment variable is honoured only on a marked test server**
+  (`AICONNECT_TEST_SERVER=1` must also be set in the server environment). On a customer site the variable
+  alone unlocks nothing. Neither value can come from a site setting.
+- Tests: new `license_grace_test` (fabricated key + server down → locked; recent success → grace;
+  older than 72 h → locked; other key / other product → locked; setting lowers, never raises; old
+  `error_cached` verdict ignored); `pro_loader_test` covers the env var with and without the marker.
+
 ## [2.2.14] — 2026-12-03
 
 ### Security

@@ -170,7 +170,7 @@ final class capability_license_test extends \advanced_testcase {
      */
     private static function seed_license(string $component, string $status, ?string $slug): void {
         set_config('license_key', 'TEST-KEY-NOT-REAL', $component);
-        $cache = ['status' => $status, 'checked_at' => time()];
+        $cache = ['status' => $status, 'checked_at' => time(), 'key_hash' => hash('sha256', 'TEST-KEY-NOT-REAL')];
         if ($slug !== null) {
             $cache['plugin_slug'] = $slug;
         }
@@ -210,8 +210,9 @@ final class capability_license_test extends \advanced_testcase {
             self::seed_license($component, 'expired', $slug);
             $this->assertFalse(license_client::is_valid_for($component, $slug), "{$component}: expired");
 
+            // 2.2.15: an outage verdict without an earlier success for this key grants nothing.
             self::seed_license($component, 'error_cached', null);
-            $this->assertTrue(license_client::is_valid_for($component, $slug), "{$component}: fail-open");
+            $this->assertFalse(license_client::is_valid_for($component, $slug), "{$component}: no blind fail-open");
 
             unset_config('license_key', $component);
             $this->assertFalse(license_client::is_valid_for($component, $slug), "{$component}: no key");

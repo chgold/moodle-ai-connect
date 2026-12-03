@@ -37,6 +37,9 @@ final class pro_loader_test extends \advanced_testcase {
     /** @var string|false AICONNECT_EDITION before the test. */
     private $envedition;
 
+    /** @var string|false AICONNECT_TEST_SERVER before the test. */
+    private $envtestserver;
+
     /**
      * Live-site behaviour: the edition setting is ignored, no env override.
      */
@@ -48,7 +51,9 @@ final class pro_loader_test extends \advanced_testcase {
         }
         module_registry::reset_callbacks();
         $this->envedition = getenv('AICONNECT_EDITION');
+        $this->envtestserver = getenv('AICONNECT_TEST_SERVER');
         putenv('AICONNECT_EDITION');
+        putenv('AICONNECT_TEST_SERVER');
         pro_loader::ignore_edition_setting_for_tests(true);
     }
 
@@ -59,6 +64,9 @@ final class pro_loader_test extends \advanced_testcase {
         pro_loader::ignore_edition_setting_for_tests(false);
         if ($this->envedition !== false) {
             putenv('AICONNECT_EDITION=' . $this->envedition);
+        }
+        if ($this->envtestserver !== false) {
+            putenv('AICONNECT_TEST_SERVER=' . $this->envtestserver);
         }
         module_registry::reset_callbacks();
         parent::tearDown();
@@ -96,7 +104,7 @@ final class pro_loader_test extends \advanced_testcase {
             set_config('edition', $edition, 'local_aiconnect');
             set_config('license_key', 'TEST-KEY', 'local_aiconnectteacher');
             set_config('license_status', json_encode(['status' => 'valid',
-                'plugin_slug' => 'moodle-teacher-ai-connect', 'checked_at' => time()]), 'local_aiconnectteacher');
+                'plugin_slug' => 'moodle-teacher-ai-connect', 'checked_at' => time(), 'key_hash' => hash('sha256', 'TEST-KEY')]), 'local_aiconnectteacher');
 
             $names = $this->tool_names();
 
@@ -112,22 +120,47 @@ final class pro_loader_test extends \advanced_testcase {
         set_config('edition', 'pro', 'local_aiconnect');
         set_config('license_key', 'TEST-KEY', 'local_aiconnectteacher');
         set_config('license_status', json_encode(['status' => 'valid',
-            'plugin_slug' => 'moodle-student-ai-connect', 'checked_at' => time()]), 'local_aiconnectteacher');
+            'plugin_slug' => 'moodle-student-ai-connect', 'checked_at' => time(), 'key_hash' => hash('sha256', 'TEST-KEY')]), 'local_aiconnectteacher');
 
         $this->assertNotContains('moodle.enrollUser', $this->tool_names());
     }
 
     /**
-     * Test servers: the AICONNECT_EDITION=pro env var still unlocks every installed Pro module.
+     * Test servers: AICONNECT_EDITION=pro together with the AICONNECT_TEST_SERVER=1 marker unlocks every
+     * installed Pro module.
      */
-    public function test_env_override_unlocks(): void {
+    public function test_env_override_unlocks_on_marked_test_server(): void {
         set_config('license_key', '', 'local_aiconnectteacher');
         putenv('AICONNECT_EDITION=pro');
+        putenv('AICONNECT_TEST_SERVER=1');
         try {
             $this->assertContains('moodle.enrollUser', $this->tool_names());
             $this->assertSame(['*'], pro_loader::bundles());
         } finally {
             putenv('AICONNECT_EDITION');
+            putenv('AICONNECT_TEST_SERVER');
+        }
+    }
+
+    /**
+     * Customer site (2.2.15): AICONNECT_EDITION=pro alone, without the test-server marker, unlocks nothing.
+     */
+    public function test_env_override_without_test_server_marker_stays_free(): void {
+        set_config('license_key', '', 'local_aiconnectteacher');
+        foreach (['', '0', 'yes'] as $marker) {
+            putenv('AICONNECT_EDITION=pro');
+            if ($marker === '') {
+                putenv('AICONNECT_TEST_SERVER');
+            } else {
+                putenv('AICONNECT_TEST_SERVER=' . $marker);
+            }
+            try {
+                $this->assertNotContains('moodle.enrollUser', $this->tool_names(), "marker='{$marker}'");
+                $this->assertNotContains('*', pro_loader::bundles(), "marker='{$marker}'");
+            } finally {
+                putenv('AICONNECT_EDITION');
+                putenv('AICONNECT_TEST_SERVER');
+            }
         }
     }
 }
