@@ -20,6 +20,10 @@ semantic versioning.
   licence key is entered. New PHPUnit test `pro_loader_test` (no licence → free; valid licence → Pro; other
   product's licence → free; env var → Pro).
 
+### Fixed
+- `cli/seed_test_data.php` (developer seed script) creates its assignment with the Moodle 4.5 equivalent of
+  "no additional attempts" — `attemptreopenmethod = none` was removed in Moodle 4.5; 4.3/4.4 keep `none`.
+
 ## [2.2.13] — 2026-12-03
 
 ### Added

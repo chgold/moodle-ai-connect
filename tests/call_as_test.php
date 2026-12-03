@@ -49,6 +49,22 @@ final class callas_module_fixture extends module_base {
     }
 
     /**
+     * "boom" throws past module_base's own error handling (as a fatal Error / a bug in the
+     * dispatcher would), so the exception really leaves call_as() half-way.
+     *
+     * @param string $toolname Short tool name.
+     * @param array  $params   Request body.
+     * @param array  $context  Request context.
+     * @return array Tool result.
+     */
+    public function execute_tool(string $toolname, array $params, array $context = []): array {
+        if ($toolname === 'boom') {
+            return $this->execute_boom($params, $context);
+        }
+        return parent::execute_tool($toolname, $params, $context);
+    }
+
+    /**
      * Report the acting user.
      *
      * @param array $params  Request body.
@@ -57,6 +73,9 @@ final class callas_module_fixture extends module_base {
      */
     protected function execute_whoami(array $params, array $context = []): array {
         global $USER;
+        if (!empty($params['fail'])) {
+            throw new \moodle_exception('generalexceptionmessage', 'error', '', 'caught by module_base');
+        }
         return ['userid' => (int) $USER->id, 'contextuserid' => (int) ($context['userid'] ?? 0)];
     }
 
@@ -84,6 +103,11 @@ final class call_as_test extends \advanced_testcase {
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
+        // Signed-in users may use AI Connect on this site (local/aiconnect:use is not granted by default).
+        global $CFG;
+        assign_capability('local/aiconnect:use', CAP_ALLOW, (int) $CFG->defaultuserroleid,
+            \context_system::instance()->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
         module_registry::reset_callbacks();
         module_registry::on_init(static function (module_registry $r): void {
             $r->register(new callas_module_fixture());
@@ -159,6 +183,22 @@ final class call_as_test extends \advanced_testcase {
             $this->assertStringContainsString('boom as ' . $target->id, $e->getMessage());
         }
         $this->assertSame(0, (int) $USER->id);
+    }
+
+    /**
+     * CLI: a tool error that module_base turns into an error result also leaves the previous user in place.
+     */
+    public function test_tool_error_result_restores_user(): void {
+        global $USER;
+        $caller = $this->getDataGenerator()->create_user();
+        $target = $this->getDataGenerator()->create_user();
+        $this->setUser($caller);
+
+        $result = (new module_registry())->call_as((int) $target->id, 'callas.whoami', ['fail' => 1]);
+
+        $this->assertSame('tool_error', $result['error'] ?? '');
+        $this->assertDebuggingCalled();
+        $this->assertSame((int) $caller->id, (int) $USER->id);
     }
 
     /**
