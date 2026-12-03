@@ -5,6 +5,21 @@ All notable changes to `local_aiconnect` are documented here. Format follows
 semantic versioning.
 
 
+## [2.2.14] — 2026-12-03
+
+### Security
+- **SEC-20: `module_registry::call_as()` never switches the session user in a web request.** The switch
+  (CLI only — command tests, cron) now goes through Moodle's CLI-only `\core\cron::setup_user()`, which
+  throws in a normal request, and restores the previous `$USER`, `$SESSION` and `$PAGE` in `finally`, also
+  when the tool throws half-way. A web caller whose session user is not the acting user is still refused
+  (`acting_user_mismatch`). New PHPUnit test `call_as_test` throws mid-call and proves the user is restored.
+- **Licence: the site setting `local_aiconnect/edition = pro` no longer unlocks the Pro add-ons.** Any site
+  administrator could set it, so it bypassed the licence. Each Pro add-on (Teacher, Student, Admin,
+  BigBlueButton, H5P) now loads only with its own valid licence key. The `AICONNECT_EDITION=pro` environment
+  variable stays for our test servers. Sites that used only the setting fall back to the free tools until a
+  licence key is entered. New PHPUnit test `pro_loader_test` (no licence → free; valid licence → Pro; other
+  product's licence → free; env var → Pro).
+
 ## [2.2.13] — 2026-12-03
 
 ### Added

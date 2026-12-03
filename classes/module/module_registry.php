@@ -132,7 +132,8 @@ class module_registry {
      *   2. allowed       — optional allow-list of names or "module.*" (tool_not_allowed, 403);
      *   3. scope         — tool scope vs the granted scope, default "read" (insufficient_scope, 403);
      *   4. acting user   — in a web request the user must be the session user
-     *                      (acting_user_mismatch, 403); CLI switches the session user for the call;
+     *                      (acting_user_mismatch, 403); only CLI switches the user, via
+     *                      run_as_cli_user() (restored in finally, SEC-20);
      *   5. access        — local/aiconnect:use, not guest / suspended / deleted
      *                      ({@see \local_aiconnect\local\connect_access::can_connect()}) (access_denied, 403);
      *   6. block         — AI Connect user block (user_blocked, 403);
@@ -192,12 +193,45 @@ class module_registry {
         if (!$switch) {
             return $this->execute($toolname, $params, $context);
         }
-        $previous = $USER;
-        \core\session\manager::set_user(get_complete_user_data('id', $userid));
-        try {
+        return $this->run_as_cli_user($userid, function () use ($toolname, $params, $context): array {
             return $this->execute($toolname, $params, $context);
+        });
+    }
+
+    /**
+     * Run a callback as another user — CLI only (SEC-20).
+     *
+     * A web request never switches the session user: call_as() refuses a mismatch
+     * (acting_user_mismatch) before it gets here, and Moodle's CLI-only API
+     * {@see \core\cron::setup_user()} throws a coding_exception in a normal request,
+     * so a token can never turn into a browser session. In CLI (command tests, cron)
+     * there is no cookie session at all. The previous $USER, $SESSION and $PAGE are
+     * restored in `finally`, also when the tool throws half-way.
+     *
+     * @param int      $userid Acting user id.
+     * @param callable $fn     Work to run as that user; returns the tool result.
+     * @return array Tool result.
+     */
+    private function run_as_cli_user(int $userid, callable $fn): array {
+        global $USER, $SESSION, $PAGE;
+        if (!(defined('CLI_SCRIPT') && CLI_SCRIPT)) {
+            throw new \coding_exception('call_as switches the user only in CLI scripts.');
+        }
+        $target = get_complete_user_data('id', $userid);
+        if (!$target) {
+            return ['error' => 'access_denied', 'message' => 'This user may not use AI Connect.',
+                'statusCode' => 403, 'layer' => 'access'];
+        }
+        $prevuser = $USER;
+        $prevsession = $SESSION;
+        $prevpage = $PAGE;
+        \core\cron::setup_user($target);
+        try {
+            return $fn();
         } finally {
-            \core\session\manager::set_user($previous);
+            \core\cron::setup_user($prevuser);
+            $SESSION = $prevsession;
+            $PAGE = $prevpage;
         }
     }
 

@@ -98,9 +98,17 @@ final class module_registry_test extends \advanced_testcase {
         $this->resetAfterTest();
         module_registry::reset_callbacks();
         set_config('edition', 'free', 'local_aiconnect');
+        $env = getenv('AICONNECT_EDITION');
+        putenv('AICONNECT_EDITION');   // A test server's config.php may set it.
 
-        $registry = new module_registry();
-        $names = array_column($registry->get_all_tools('read write'), 'name');
+        try {
+            $registry = new module_registry();
+            $names = array_column($registry->get_all_tools('read write'), 'name');
+        } finally {
+            if ($env !== false) {
+                putenv('AICONNECT_EDITION=' . $env);
+            }
+        }
 
         $this->assertContains('moodle.getCourses', $names);
         $this->assertNotContains('moodle.enrollUser', $names);

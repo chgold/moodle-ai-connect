@@ -31,8 +31,8 @@ defined('MOODLE_INTERNAL') || die();
  *
  * Mirrors the WordPress/XenForo/Ghost model: Pro tool-sets live in separate
  * plugins (local_aiconnectteacher, local_aiconnectstudent, ...) and are loaded
- * into the core registry only when the site edition grants Pro AND each such
- * plugin is installed. Multi-Pro: any subset of known Pro plugins can be
+ * into the core registry only when each such plugin is installed AND its own
+ * license is valid (or the AICONNECT_EDITION=pro test-server env var is set). Multi-Pro: any subset of known Pro plugins can be
  * installed side-by-side; only those with class_exists() succeed load.
  */
 class pro_loader {
@@ -85,7 +85,8 @@ class pro_loader {
      * Register every installed + licensed Pro module into the given registry.
      *
      * Env override (AICONNECT_EDITION=pro) unlocks all Pro modules — used for
-     * dev / test / CI where a real license is not practical.
+     * dev / test / CI where a real license is not practical. On a live site only
+     * each Pro plugin's own license key unlocks it.
      *
      * @param module_registry $registry Registry being built.
      * @return int Count of Pro modules actually registered.
@@ -107,9 +108,14 @@ class pro_loader {
     }
 
     /**
-     * Admin/dev override. Either source unlocks all Pro modules regardless
-     * of license state — used for local dev, CI, and test sites without a
-     * real license. Env takes precedence over the site-config value.
+     * Test-server override: the AICONNECT_EDITION=pro environment variable unlocks
+     * every installed Pro module regardless of license state (DEV / TESTS / CI).
+     *
+     * The site setting local_aiconnect/edition no longer unlocks anything on a live
+     * site (2.2.14): any site admin could set it, so it bypassed the license. Only the
+     * per-plugin license key decides ({@see license_client::is_valid_for()}). The
+     * setting is honoured solely inside PHPUnit runs (PHPUNIT_TEST), where the Pro
+     * plugins' own tests use it; PHPUNIT_TEST is never defined in a web or cron request.
      *
      * @return bool True when the override grants Pro.
      */
@@ -118,8 +124,26 @@ class pro_loader {
         if (is_string($env) && strtolower($env) === 'pro') {
             return true;
         }
-        $cfg = get_config('local_aiconnect', 'edition');
-        return is_string($cfg) && strtolower($cfg) === 'pro';
+        if (defined('PHPUNIT_TEST') && PHPUNIT_TEST && !self::$ignoreconfigintests) {
+            $cfg = get_config('local_aiconnect', 'edition');
+            return is_string($cfg) && strtolower($cfg) === 'pro';
+        }
+        return false;
+    }
+
+    /** @var bool Test-only: behave like a live site (ignore the edition setting) inside PHPUnit. */
+    private static bool $ignoreconfigintests = false;
+
+    /**
+     * Test-only switch: make PHPUnit behave like a live site, where the edition setting is ignored.
+     *
+     * @param bool $ignore True = ignore local_aiconnect/edition (live-site behaviour).
+     */
+    public static function ignore_edition_setting_for_tests(bool $ignore): void {
+        if (!(defined('PHPUNIT_TEST') && PHPUNIT_TEST)) {
+            throw new \coding_exception('ignore_edition_setting_for_tests() is for PHPUnit only.');
+        }
+        self::$ignoreconfigintests = $ignore;
     }
 
     /**
