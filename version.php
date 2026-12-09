@@ -26,7 +26,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_aiconnect';
-$plugin->version      = 2026120330;
+$plugin->version      = 2026120900;
 $plugin->requires  = 2023100900;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '2.2.15';
+$plugin->release   = '2.3.0';

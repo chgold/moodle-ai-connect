@@ -1,0 +1,140 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Test tools: two destructive, one financial, one with its own capability check.
+ *
+ * The side effect is a counter in config_plugins (local_aicv2qa / runs_<tool>), so every
+ * check can prove whether something really ran.
+ *
+ * @package    local_aicv2qa
+ * @copyright  2026 Goldt <https://github.com/chgold>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace local_aicv2qa\module;
+
+use local_aiconnect\module\module_base;
+
+/**
+ * Test tools.
+ */
+class qa_module extends module_base {
+    /** @var string Module namespace. */
+    protected string $module_name = 'aicv2';
+
+    /**
+     * Register tools.
+     */
+    protected function register_tools(): void {
+        $schema = ['type' => 'object', 'required' => ['thingid'], 'properties' => ['thingid' => ['type' => 'integer']]];
+        $this->register_tool('deleteThing', ['description' => 'Delete a test thing', 'input_schema' => $schema,
+            'required_scope' => 'write', 'confirmation' => ['risk' => 'destructive', 'preview' => 'preview_thing',
+            'summary' => 'Delete test thing #{thingid}']]);
+        $this->register_tool('purgeThing', ['description' => 'Purge a test thing', 'input_schema' => $schema,
+            'required_scope' => 'write', 'confirmation' => ['risk' => 'destructive', 'preview' => 'preview_thing',
+            'summary' => 'Purge test thing #{thingid}']]);
+        $this->register_tool('refundThing', ['description' => 'Refund a test payment', 'input_schema' => $schema,
+            'required_scope' => 'write', 'confirmation' => ['risk' => 'financial', 'preview' => 'preview_thing',
+            'summary' => 'Refund test payment #{thingid}']]);
+        $this->register_tool('guardedThing', ['description' => 'Needs moodle/course:create', 'input_schema' => $schema,
+            'required_scope' => 'write', 'confirmation' => ['risk' => 'destructive', 'preview' => 'preview_guarded',
+            'summary' => 'Guarded change #{thingid}']]);
+    }
+
+    /**
+     * Preview (no side effect).
+     *
+     * @param array $args Arguments.
+     * @param array $context Context.
+     * @return array
+     */
+    public function preview_thing(array $args, array $context): array {
+        $id = $this->clean_required($args, 'thingid', PARAM_INT);
+        return ['details' => ['Test thing #' . $id . ' is affected']];
+    }
+
+    /**
+     * Preview with the tool's own capability check.
+     *
+     * @param array $args Arguments.
+     * @param array $context Context.
+     * @return array
+     */
+    public function preview_guarded(array $args, array $context): array {
+        require_capability('moodle/course:create', \context_system::instance());
+        return $this->preview_thing($args, $context);
+    }
+
+    /**
+     * Count a run.
+     *
+     * @param string $tool Tool.
+     * @param array $params Arguments.
+     * @return array
+     */
+    private function run(string $tool, array $params): array {
+        global $DB;
+        $n = (int) $DB->get_field('config_plugins', 'value', ['plugin' => 'local_aicv2qa', 'name' => 'runs_' . $tool]);
+        set_config('runs_' . $tool, $n + 1, 'local_aicv2qa');
+        return ['done' => $tool, 'thingid' => (int) ($params['thingid'] ?? 0), 'runs' => $n + 1];
+    }
+
+    /**
+     * Tool.
+     *
+     * @param array $params Arguments.
+     * @param array $context Context.
+     * @return array
+     */
+    protected function execute_deleteThing(array $params, array $context = []): array {
+        return $this->run('deleteThing', $params);
+    }
+
+    /**
+     * Tool.
+     *
+     * @param array $params Arguments.
+     * @param array $context Context.
+     * @return array
+     */
+    protected function execute_purgeThing(array $params, array $context = []): array {
+        return $this->run('purgeThing', $params);
+    }
+
+    /**
+     * Tool.
+     *
+     * @param array $params Arguments.
+     * @param array $context Context.
+     * @return array
+     */
+    protected function execute_refundThing(array $params, array $context = []): array {
+        return $this->run('refundThing', $params);
+    }
+
+    /**
+     * Tool with its own capability check.
+     *
+     * @param array $params Arguments.
+     * @param array $context Context.
+     * @return array
+     */
+    protected function execute_guardedThing(array $params, array $context = []): array {
+        require_capability('moodle/course:create', \context_system::instance());
+        return $this->run('guardedThing', $params);
+    }
+}

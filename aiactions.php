@@ -29,6 +29,8 @@
 require(__DIR__ . '/bootstrap.php');
 
 use local_aiconnect\local\confirmation;
+use local_aiconnect\local\grant_manager;
+use local_aiconnect\local\grant_policy;
 
 // An agent holding a token must never be able to confirm its own request.
 $authheader = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
@@ -69,11 +71,29 @@ if ($do !== '') {
     }
     require_sesskey();
     if ($do === 'confirm' && $id !== '') {
-        $grant = optional_param('autonomy', 0, PARAM_BOOL);
-        $out = confirmation::confirm($id, $userid, (bool) $grant);
+        // "Approve and remember" (v2): for this time only / 1 hour / today / until I revoke it,
+        // this tool / all hard-to-undo actions; optionally also the other waiting requests.
+        $duration = optional_param('remember', 'once', PARAM_ALPHANUMEXT);
+        $remember = null;
+        if (in_array($duration, ['1h', 'today', 'permanent'], true)) {
+            $remember = [
+                'scope'         => optional_param('scope', 'tool', PARAM_ALPHA) === 'category' ? 'category' : 'tool',
+                'duration'      => $duration,
+                'apply_waiting' => optional_param('applywaiting', 0, PARAM_BOOL),
+            ];
+        }
+        $out = confirmation::confirm($id, $userid, false, null, $remember);
         $msg = $out['ok'] ? get_string('aiactions_done', 'local_aiconnect')
             : ($out['status'] === 'failed' ? get_string('aiactions_failed', 'local_aiconnect')
                 : get_string('aiactions_cannot', 'local_aiconnect'));
+        if (!empty($out['grant']['grant_id'])) {
+            $msg .= ' ' . get_string('aiactions_remembered', 'local_aiconnect');
+        } else if (!empty($out['grant']['error'])) {
+            $msg .= ' ' . get_string('aiactions_not_remembered', 'local_aiconnect', s((string) $out['grant']['error']));
+        }
+        if (!empty($out['applied'])) {
+            $msg .= ' ' . get_string('aiactions_applied', 'local_aiconnect', (int) $out['applied']);
+        }
         redirect($pageurl, $msg, null, $out['ok'] ? \core\output\notification::NOTIFY_SUCCESS
             : \core\output\notification::NOTIFY_ERROR);
     }
@@ -89,7 +109,7 @@ if ($do !== '') {
     }
     if ($do === 'revokegrant') {
         $grantid = required_param('grantid', PARAM_INT);
-        confirmation::revoke_grant($grantid, $userid);
+        grant_manager::revoke_grant($grantid, $userid);
         redirect(
             $pageurl,
             get_string('aiactions_grant_removed', 'local_aiconnect'),
@@ -156,7 +176,10 @@ if ($id !== '') {
         $rows = [
             [get_string('aiactions_status', 'local_aiconnect'), local_aiconnect_aiactions_status($action->status)],
             [get_string('aiactions_risk', 'local_aiconnect'), s(get_string('aiactions_risk_' . $action->risk, 'local_aiconnect'))],
-            [get_string('aiactions_client', 'local_aiconnect'), s($action->clientid !== '' ? $action->clientid : '-')],
+            [get_string('aiactions_client', 'local_aiconnect'), s(grant_manager::client_label(
+                (string) ($action->runtime ?? ''),
+                (string) $action->clientkey
+            ))],
             [get_string('aiactions_created', 'local_aiconnect'), userdate((int) $action->timecreated)],
             [get_string('aiactions_expires', 'local_aiconnect'), userdate((int) $action->expiresat)],
         ];
@@ -169,16 +192,68 @@ if ($id !== '') {
 
         if ($action->status === 'pending') {
             $inner = '';
-            if (confirmation::autonomy_allowed()) {
-                $cb = html_writer::empty_tag('input', ['type' => 'checkbox', 'name' => 'autonomy', 'value' => 1,
-                    'id' => 'aiconnect-autonomy', 'class' => 'form-check-input']);
-                $inner = html_writer::div($cb . ' ' . html_writer::label(
-                    get_string('aiactions_autonomy', 'local_aiconnect', (object) [
-                        'client' => $action->clientid !== '' ? $action->clientid : '-', 'tool' => $action->tool]),
-                    'aiconnect-autonomy',
-                    false,
-                    ['class' => 'form-check-label']
-                ), 'form-check mb-2');
+            if (grant_manager::offered_for($userid, (string) $action->tool, (string) $action->risk)) {
+                // Approve and remember (hidden when the user may not grant, grants are off or the tool is on the never list).
+                $label = grant_manager::client_label((string) ($action->runtime ?? ''), (string) $action->clientkey);
+                $opts = ['once' => get_string('aiactions_remember_once', 'local_aiconnect'),
+                    '1h' => get_string('aiactions_remember_1h', 'local_aiconnect'),
+                    'today' => get_string('aiactions_remember_today', 'local_aiconnect')];
+                if (grant_policy::permanent_allowed()) {
+                    $opts['permanent'] = get_string('aiactions_remember_permanent', 'local_aiconnect');
+                }
+                $inner .= html_writer::div(
+                    html_writer::label(get_string('aiactions_remember_for', 'local_aiconnect', s($label)), 'aiconnect-remember')
+                    . ' ' . html_writer::select($opts, 'remember', 'once', false, ['id' => 'aiconnect-remember',
+                        'class' => 'custom-select form-select d-inline-block w-auto']),
+                    'mb-2'
+                );
+                $scopes = html_writer::div(
+                    html_writer::empty_tag('input', ['type' => 'radio', 'name' => 'scope', 'value' => 'tool', 'checked' => 'checked',
+                        'id' => 'aiconnect-scope-tool', 'class' => 'form-check-input'])
+                    . html_writer::label(
+                        get_string('aiactions_scope_tool', 'local_aiconnect', s($action->tool)),
+                        'aiconnect-scope-tool',
+                        false,
+                        ['class' => 'form-check-label']
+                    ),
+                    'form-check'
+                );
+                $catcount = 0;
+                if ($action->risk !== 'financial' && grant_policy::category_allowed()) {
+                    $scopes .= html_writer::div(
+                        html_writer::empty_tag('input', ['type' => 'radio', 'name' => 'scope', 'value' => 'category',
+                            'id' => 'aiconnect-scope-cat', 'class' => 'form-check-input'])
+                        . html_writer::label(
+                            get_string('aiactions_scope_category', 'local_aiconnect'),
+                            'aiconnect-scope-cat',
+                            false,
+                            ['class' => 'form-check-label']
+                        ),
+                        'form-check'
+                    );
+                    $catcount = count(grant_manager::covered_waiting(
+                        $userid,
+                        grant_manager::hypothetical_grant($action, 'category'),
+                        (string) $action->confid
+                    ));
+                }
+                $inner .= html_writer::div($scopes, 'mb-2');
+                $toolcount = count(grant_manager::covered_waiting(
+                    $userid,
+                    grant_manager::hypothetical_grant($action, 'tool'),
+                    (string) $action->confid
+                ));
+                if ($toolcount + $catcount > 0) {
+                    $cb = html_writer::empty_tag('input', ['type' => 'checkbox', 'name' => 'applywaiting', 'value' => 1,
+                        'checked' => 'checked', 'id' => 'aiconnect-applywaiting', 'class' => 'form-check-input']);
+                    $inner .= html_writer::div($cb . ' ' . html_writer::label(
+                        get_string('aiactions_apply_waiting', 'local_aiconnect', (object) ['tool' => $toolcount,
+                            'category' => $catcount]),
+                        'aiconnect-applywaiting',
+                        false,
+                        ['class' => 'form-check-label']
+                    ), 'form-check mb-2');
+                }
             }
             $body .= local_aiconnect_aiactions_form(
                 $pageurl,
@@ -236,7 +311,7 @@ if (!$pending) {
     foreach ($pending as $a) {
         $t->data[] = [
             html_writer::link(new moodle_url('/local/aiconnect/aiactions.php', ['id' => $a->confid]), s($a->summary)),
-            s($a->clientid),
+            s(grant_manager::client_label((string) ($a->runtime ?? ''), (string) $a->clientkey)),
             userdate((int) $a->expiresat),
         ];
     }
@@ -261,30 +336,11 @@ if ($recent) {
     echo html_writer::table($t);
 }
 
-// Autonomy grants.
-$grants = confirmation::list_grants($userid);
-if ($grants) {
-    echo $OUTPUT->heading(get_string('aiactions_grants', 'local_aiconnect'), 3);
-    $t = new html_table();
-    $t->attributes['class'] = 'generaltable';
-    $t->head = [get_string('aiactions_tool', 'local_aiconnect'), get_string('aiactions_client', 'local_aiconnect'),
-        get_string('aiactions_created', 'local_aiconnect'), ''];
-    foreach ($grants as $g) {
-        $t->data[] = [
-            html_writer::tag('code', s($g->tool)),
-            s($g->clientid),
-            userdate((int) $g->timecreated),
-            local_aiconnect_aiactions_form(
-                new moodle_url('/local/aiconnect/aiactions.php'),
-                ['do' => 'revokegrant', 'grantid' => (int) $g->id],
-                '',
-                get_string('aiactions_grant_remove', 'local_aiconnect'),
-                'btn-outline-secondary btn-sm'
-            ),
-        ];
-    }
-    echo html_writer::table($t);
-}
+// Standing permissions live on their own page.
+echo html_writer::tag('p', html_writer::link(
+    new moodle_url('/local/aiconnect/aipermissions.php'),
+    get_string('perm_heading', 'local_aiconnect')
+), ['class' => 'mt-3']);
 
 // Audit log.
 $log = confirmation::list_log($userid, 30);

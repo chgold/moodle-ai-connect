@@ -43,6 +43,13 @@ if ($hassiteconfig) {
     ));
 
     $ADMIN->add('localplugins', new admin_externalpage(
+        'local_aiconnect_signatures',
+        get_string('admin_signatures_heading', 'local_aiconnect'),
+        new moodle_url('/local/aiconnect/admin/signatures.php'),
+        'moodle/site:config'
+    ));
+
+    $ADMIN->add('localplugins', new admin_externalpage(
         'local_aiconnect_emergency',
         get_string('admin_emergency_heading', 'local_aiconnect'),
         new moodle_url('/local/aiconnect/admin/emergency-revoke.php'),
@@ -96,11 +103,55 @@ if ($hassiteconfig) {
         PARAM_INT
     ));
 
+    // User confirmation v2 (2.3.0): standing AI permissions + apps that sign their requests.
+    $settings->add(new admin_setting_heading(
+        'local_aiconnect/grants_heading',
+        get_string('grants_heading', 'local_aiconnect'),
+        get_string('grants_heading_desc', 'local_aiconnect')
+    ));
     $settings->add(new admin_setting_configcheckbox(
-        'local_aiconnect/confirmation_autonomy',
-        get_string('confirmation_autonomy', 'local_aiconnect'),
-        get_string('confirmation_autonomy_desc', 'local_aiconnect'),
+        'local_aiconnect/grants_enabled',
+        get_string('grants_enabled', 'local_aiconnect'),
+        get_string('grants_enabled_desc', 'local_aiconnect'),
         1
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        'local_aiconnect/grants_kill_switch',
+        get_string('grants_kill_switch', 'local_aiconnect'),
+        get_string('grants_kill_switch_desc', 'local_aiconnect'),
+        0
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        'local_aiconnect/grants_category',
+        get_string('grants_category', 'local_aiconnect'),
+        get_string('grants_category_desc', 'local_aiconnect'),
+        1
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        'local_aiconnect/grants_permanent',
+        get_string('grants_permanent', 'local_aiconnect'),
+        get_string('grants_permanent_desc', 'local_aiconnect'),
+        1
+    ));
+    $settings->add(new admin_setting_configtextarea(
+        'local_aiconnect/grants_never',
+        get_string('grants_never', 'local_aiconnect'),
+        get_string('grants_never_desc', 'local_aiconnect'),
+        '',
+        PARAM_RAW_TRIMMED
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        'local_aiconnect/grants_email',
+        get_string('grants_email', 'local_aiconnect'),
+        get_string('grants_email_desc', 'local_aiconnect'),
+        0
+    ));
+    $settings->add(new admin_setting_configtext(
+        'local_aiconnect/trusted_runtimes',
+        get_string('trusted_runtimes', 'local_aiconnect'),
+        get_string('trusted_runtimes_desc', 'local_aiconnect'),
+        'goldnat',
+        PARAM_RAW_TRIMMED
     ));
 
     $settings->add(new admin_setting_configtext(

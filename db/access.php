@@ -19,4 +19,14 @@ $capabilities = [
         'contextlevel' => CONTEXT_SYSTEM,
         'archetypes'   => ['editingteacher' => CAP_ALLOW, 'manager' => CAP_ALLOW],
     ],
+    // 2.3.0 (user confirmation v2): give AI apps a standing permission ("approve and remember")
+    // to run actions that otherwise need the user's confirmation. Checked when a grant is created
+    // AND on every use. Default: managers (and site administrators, who have every capability).
+    // Users without it confirm every such action one by one.
+    'local/aiconnect:standinggrant' => [
+        'riskbitmask'  => RISK_DATALOSS,
+        'captype'      => 'write',
+        'contextlevel' => CONTEXT_SYSTEM,
+        'archetypes'   => ['manager' => CAP_ALLOW],
+    ],
 ];

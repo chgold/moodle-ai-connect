@@ -356,30 +356,72 @@ final class confirmation_test extends \advanced_testcase {
     }
 
     public function test_autonomy_grant(): void {
+        // v2 (2.3.0): only users with local/aiconnect:standinggrant may remember (managers by default).
+        $id = $this->call(['thingid' => 6])['envelope']['confirmation_id'];
+        $out = confirmation::confirm($id, (int) $this->user->id, true, $this->registry);
+        $this->assertTrue($out['ok']);
+        $this->assertSame('no_permission', $out['grant']['error']);
+        $this->assertSame([], confirmation::list_grants((int) $this->user->id));
+        $r = $this->call(['thingid' => 6]);
+        $this->assertArrayHasKey('confirmation', $r);
+        $this->assertSame(1, confirm_fixture_module::$runs);
+
+        $role = $this->getDataGenerator()->create_role();
+        assign_capability('local/aiconnect:standinggrant', CAP_ALLOW, $role, \context_system::instance()->id, true);
+        role_assign($role, (int) $this->user->id, \context_system::instance()->id);
+        accesslib_clear_all_caches_for_unit_testing();
+
         $id = $this->call(['thingid' => 7])['envelope']['confirmation_id'];
         confirmation::confirm($id, (int) $this->user->id, true, $this->registry);
-        $this->assertSame(1, confirm_fixture_module::$runs);
+        $this->assertSame(2, confirm_fixture_module::$runs);
         // Same client, other arguments: runs without asking.
         $r = $this->call(['thingid' => 8]);
         $this->assertSame(8, $r['deleted']);
-        $this->assertSame(2, confirm_fixture_module::$runs);
+        $this->assertSame(3, confirm_fixture_module::$runs);
         // Another client still has to ask.
         $r = $this->call(['thingid' => 8], 'cfix.deleteThing', 'chatgpt');
         $this->assertSame('confirmation_required', $r['error']);
-        // Site switch off → asks again.
-        set_config('confirmation_autonomy', 0, 'local_aiconnect');
+        // Emergency stop → asks again; nothing deleted.
+        set_config('grants_kill_switch', 1, 'local_aiconnect');
         $r = $this->call(['thingid' => 9]);
         $this->assertSame('confirmation_required', $r['error']);
-        set_config('confirmation_autonomy', 1, 'local_aiconnect');
+        set_config('grants_kill_switch', 0, 'local_aiconnect');
+        // "Until revoked" switched off → the permanent grant stops at once.
+        set_config('grants_permanent', 0, 'local_aiconnect');
+        $r = $this->call(['thingid' => 9]);
+        $this->assertSame('confirmation_required', $r['error']);
+        set_config('grants_permanent', 1, 'local_aiconnect');
         // Revoked grant → asks again.
         $grants = confirmation::list_grants((int) $this->user->id);
         $this->assertCount(1, $grants);
+        $this->assertSame('permanent', $grants[0]->duration);
         $other = $this->getDataGenerator()->create_user();
         $this->assertFalse(confirmation::revoke_grant((int) $grants[0]->id, (int) $other->id));
         $this->assertTrue(confirmation::revoke_grant((int) $grants[0]->id, (int) $this->user->id));
         $r = $this->call(['thingid' => 10]);
         $this->assertSame('confirmation_required', $r['error']);
-        $this->assertSame(2, confirm_fixture_module::$runs);
+        $this->assertSame(3, confirm_fixture_module::$runs);
+        // Capability taken away → an existing grant is not honoured.
+        $id = $this->call(['thingid' => 11])['envelope']['confirmation_id'];
+        confirmation::confirm($id, (int) $this->user->id, false, $this->registry, ['scope' => 'tool', 'duration' => '1h']);
+        $this->assertSame(12, $this->call(['thingid' => 12])['deleted']);
+        role_unassign($role, (int) $this->user->id, \context_system::instance()->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertSame('confirmation_required', $this->call(['thingid' => 13])['error']);
+    }
+
+    public function test_manifest_v2_blocks(): void {
+        $m = (new manifest_controller($this->registry))->get();
+        $c = $m['confirmation'];
+        $this->assertSame(2, $c['version']);
+        $this->assertSame('X-Servio-Confirm-Secret', $c['inline']['secret_header']);
+        $this->assertSame('servio-runtime-v1', $c['runtime_signature']['version']);
+        $this->assertSame(['goldnat'], $c['runtime_signature']['runtimes']);
+        $this->assertSame(['tool'], $c['grants']['financial_scopes']);
+        $this->assertStringContainsString('grantrequest.php?servio=1', $c['grants']['request_url']);
+        set_config('trusted_runtimes', '', 'local_aiconnect');
+        $m = (new manifest_controller($this->registry))->get();
+        $this->assertSame([], $m['confirmation']['runtime_signature']['runtimes']);
     }
 
     public function test_hebrew_user_message(): void {
@@ -453,6 +495,7 @@ final class confirmation_test extends \advanced_testcase {
         \local_aiconnect\privacy\provider::delete_data_for_user($list);
         $this->assertSame(0, $DB->count_records('local_aiconnect_pending', ['userid' => $this->user->id]));
         $this->assertSame(0, $DB->count_records('local_aiconnect_autonomy', ['userid' => $this->user->id]));
+        $this->assertSame(0, $DB->count_records('local_aiconnect_grant', ['userid' => $this->user->id]));
         $this->assertSame(0, $DB->count_records('local_aiconnect_conflog', ['userid' => $this->user->id]));
 
         // Cleanup drops decided rows older than 30 days, keeps fresh pending ones.

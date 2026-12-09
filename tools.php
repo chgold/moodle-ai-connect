@@ -41,6 +41,7 @@ require(__DIR__ . '/bootstrap.php');
 
 use local_aiconnect\controller\tools_controller;
 use local_aiconnect\lib\http;
+use local_aiconnect\local\grant_policy;
 use local_aiconnect\middleware\auth_middleware;
 
 http::send_cors_headers();
@@ -101,10 +102,26 @@ try {
         }
     }
 
+    // Confirmation v2 request headers (a client runtime sets them; never tool arguments).
+    $servioheader = static function (string $name): string {
+        $key = 'HTTP_' . strtoupper(str_replace('-', '_', $name));
+        return substr(trim((string) ($_SERVER[$key] ?? '')), 0, 512);
+    };
     $result = $controller->execute($tool, $body, $auth['userid'], $auth['scope'], [
-        'clientid'    => $auth['clientid'] ?? '',
-        'tokenprefix' => substr((string) $auth['token'], 0, 16),
+        'clientid'         => $auth['clientid'] ?? '',
+        'tokenprefix'      => substr((string) $auth['token'], 0, 16),
+        'http'             => true,
+        'grant_token'      => $servioheader(grant_policy::HEADER_GRANT),
+        'confirm_secret'   => $servioheader(grant_policy::HEADER_SECRET),
+        'confirm_decision' => $servioheader(grant_policy::HEADER_DECISION),
+        'remember'         => $servioheader(grant_policy::HEADER_REMEMBER),
     ]);
+    // X-Servio-Confirm-Secret / X-Servio-Grant / -Expires / -Status: headers only, never the JSON body.
+    $isconfirmation = isset($result['envelope']) || in_array((string) ($result['error'] ?? ''), [
+        'confirmation_secret_used', 'confirmation_secret_invalid', 'confirmation_secret_not_allowed',
+        'confirmation_mismatch', 'confirmation_rejected', 'confirmation_decision_invalid',
+    ], true) || isset($result['confirmation']);
+    grant_policy::send_response_headers($isconfirmation);
 
     // user-confirm-v1: a gated tool answers 202 with the pending-action envelope.
     if (($result['error'] ?? '') === 'confirmation_required' && isset($result['envelope'])) {
@@ -125,6 +142,10 @@ try {
             'confirmation_rejected'    => 410,
             'confirmation_expired'     => 410,
             'confirmation_unavailable' => 403,
+            'confirmation_secret_used'        => 409,
+            'confirmation_secret_invalid'     => 403,
+            'confirmation_secret_not_allowed' => 403,
+            'confirmation_decision_invalid'   => 400,
             'core_update_required'     => 501,
             default               => 400,
         };

@@ -66,6 +66,17 @@ function xmldb_local_aiconnect_install(): bool {
         ]);
     }
 
+    // 2.3.0: goldnat's own client (signed runtime; the signature, not the client id, makes it trusted).
+    if (!$DB->record_exists('local_aiconnect_clients', ['client_id' => 'goldnat'])) {
+        $DB->insert_record('local_aiconnect_clients', (object) [
+            'client_id'     => 'goldnat',
+            'client_name'   => 'goldnat (goldnat.ai)',
+            'redirect_uris' => 'urn:ietf:wg:oauth:2.0:oob',
+            'scopes'        => 'read write delete manage_users',
+            'timecreated'   => $now,
+        ]);
+    }
+
     // 2.2.10: official callback URLs (Claude, goldnat) on top of OOB.
     \local_aiconnect\lib\redirect_uri::apply_official();
 

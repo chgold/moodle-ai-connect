@@ -27,6 +27,18 @@
  * as that user. Re-submitting with confirmation_id never executes — it only
  * reports. Contract: CONFIRMATION-FLOW-SPEC v1.1 / Servio §6.5.
  *
+ * Version 2 (2.3.0, spec §10–§18) adds two ways to decide, both the USER's:
+ *  - "Approve and remember": a standing grant (grant_manager / grant_policy) lets one
+ *    connection run one tool, or every destructive tool, without asking — for an hour,
+ *    today, a conversation or until removed. Financial tools only per tool.
+ *  - Inline approval for a SIGNED runtime (runtime_signature, goldnat): the 202 carries a
+ *    one-time confirm secret in a response header; when the user clicks on the runtime's
+ *    card, the runtime re-sends the same call with confirmation_id + that secret
+ *    (+ decision / remember headers).
+ * The model never holds an approval: secrets travel in headers only, an argument such as
+ * confirm=true is ignored, and a runtime is trusted only by the signature of its request —
+ * never by the token's client id.
+ *
  * @package    local_aiconnect
  * @copyright  2026 Goldt <https://github.com/chgold>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -55,13 +67,16 @@ class confirmation {
     public const RECENT_WINDOW = 120;
 
     /** @var array<int,string> Request keys that steer the flow and never take part in the hash. */
-    public const CONTROL_KEYS = ['confirmation_id', 'confirmation_new', 'confirm'];
+    public const CONTROL_KEYS = ['confirmation_id', 'confirmation_new', 'confirm', 'confirmed', 'confirm_secret', 'grant_token'];
 
     /** @var string Pending actions table. */
     public const TABLE = 'local_aiconnect_pending';
 
-    /** @var string Autonomy grants table. */
+    /** @var string Legacy (v1) autonomy grants table; rows were moved to local_aiconnect_grant in 2.3.0. */
     public const GRANTS = 'local_aiconnect_autonomy';
+
+    /** @var int Seconds "apply to the other waiting requests" may spend; the rest stays waiting. */
+    public const APPLY_WAITING_BUDGET = 20;
 
     /** @var string Append-only audit log table. */
     public const LOG = 'local_aiconnect_conflog';
@@ -238,13 +253,38 @@ class confirmation {
         $clientid  = (string) ($context['clientid'] ?? '');
         $clientkey = self::client_key($clientid);
 
+        // The trusted runtime that SIGNED this HTTP call ('' = a generic call). Verified
+        // lazily: only calls to a tool that needs the user's decision cost a check.
+        $runtime = self::runtime_of($context, $userid);
+
+        // Re-submission with confirmation_id: report, never execute — unless a signed
+        // runtime also sends the one-time confirm secret of this request (the user clicked
+        // Approve / Decline on the runtime's card).
         $confid = isset($params['confirmation_id']) ? trim((string) $params['confirmation_id']) : '';
         if ($confid !== '') {
-            return self::resubmission($confid, $full, $hash, $userid, $clientid);
+            return self::resubmission($confid, $full, $hash, $userid, $clientid, $context, $runtime);
         }
 
-        if (self::autonomy_allowed() && ($grant = self::find_grant($userid, $full, $clientid))) {
-            self::log('autonomous_execute', '', $userid, $full, $clientid, ['grant_id' => (int) $grant->id]);
+        // Standing grant: the user let this connection run this tool (or every destructive
+        // tool) without asking. Scope, duration, the capability and the site's switches
+        // are checked on every call; a grant token (header X-Servio-Grant) counts only on a
+        // call signed by the runtime it was given to. The tool itself still runs with all
+        // of its own checks.
+        $gstatus = null;
+        $grant = grant_manager::usable_grant(
+            $userid,
+            $full,
+            $clientkey,
+            (string) $conf['risk'],
+            (string) ($context['grant_token'] ?? ''),
+            $gstatus,
+            $runtime
+        );
+        if ($gstatus !== null) {
+            grant_policy::set_response_header(grant_policy::HEADER_GRANT_STATUS, $gstatus);
+        }
+        if ($grant) {
+            grant_manager::use_grant($grant, $full);
             return null;
         }
 
@@ -260,7 +300,7 @@ class confirmation {
         $existing = self::find_pending($userid, $full, $hash, $clientkey);
         if ($existing) {
             self::log('reused', $existing->confid, $userid, $full, $clientid);
-            return self::pending_envelope($existing, true);
+            return self::with_inline_secret($existing, true, $runtime);
         }
 
         // Preview + user's summary, in the user's language. No side effect.
@@ -289,7 +329,58 @@ class confirmation {
         $action = self::create_pending($userid, $full, $args, $hash, $conf, $preview, $summary, $details, $lang, $context);
         self::log('requested', $action->confid, $userid, $full, $clientid);
         \local_aiconnect\event\ai_action_requested::create_from_action($action)->trigger();
-        return self::pending_envelope($action, false);
+        return self::with_inline_secret($action, false, $runtime);
+    }
+
+    /**
+     * The trusted runtime that validly SIGNED the current call ('' = none).
+     *
+     * Only a direct HTTP tool call can be signed: in-process callers (an in-site
+     * assistant, call_as) and the site's own pages never have a runtime.
+     *
+     * @param array $context Request context.
+     * @param int   $userid  Calling user.
+     * @return string
+     */
+    private static function runtime_of(array $context, int $userid): string {
+        if (empty($context['http']) || !empty($context['inprocess'])) {
+            return '';
+        }
+        $runtime = runtime_signature::current($userid);
+        return $runtime !== '' && in_array($runtime, grant_policy::verifiable_runtimes(), true) ? $runtime : '';
+    }
+
+    /**
+     * The 202 envelope; a SIGNED call also gets a one-time confirm secret.
+     *
+     * The secret travels in the response header X-Servio-Confirm-Secret (never in the
+     * JSON body). It is bound to this pending request (user + tool + arguments hash +
+     * connection), lives as long as the request, and every new 202 for the request
+     * replaces it; only its HMAC is stored. Any other call gets no secret.
+     *
+     * @param \stdClass $action  Pending row.
+     * @param bool      $reused  Same request was already waiting.
+     * @param string    $runtime Signed runtime ('' = none).
+     * @return array
+     */
+    private static function with_inline_secret(\stdClass $action, bool $reused, string $runtime): array {
+        global $DB;
+        $inline = false;
+        if ($runtime !== '' && $action->status === 'pending') {
+            $secret = grant_policy::new_secret('csec_');
+            $hash = grant_policy::hash_secret($secret);
+            $DB->execute(
+                'UPDATE {' . self::TABLE . "} SET confirmsecret = ?, runtime = ? WHERE id = ? AND status = 'pending'",
+                [$hash, \core_text::substr($runtime, 0, 40), (int) $action->id]
+            );
+            if (hash_equals($hash, (string) $DB->get_field(self::TABLE, 'confirmsecret', ['id' => (int) $action->id]))) {
+                // A request first sent unsigned and now re-sent signed is that runtime's request from here on.
+                $action->runtime = $runtime;
+                grant_policy::set_response_header(grant_policy::HEADER_SECRET, $secret);
+                $inline = true;
+            }
+        }
+        return self::pending_envelope($action, $reused, $inline);
     }
 
     /**
@@ -372,29 +463,61 @@ class confirmation {
     }
 
     /**
-     * Answer to a re-submission carrying confirmation_id: report, never execute.
+     * Answer to a re-submission carrying confirmation_id: report, never execute —
+     * unless a signed runtime sends the one-time confirm secret (inline decision).
      *
      * @param string $confid   Confirmation id.
      * @param string $full     Tool.
      * @param string $hash     Arguments hash.
      * @param int    $userid   User.
      * @param string $clientid Client.
+     * @param array  $context  Request context (confirm_secret, confirm_decision, remember).
+     * @param string $runtime  Signed runtime ('' = none).
      * @return array
      */
-    private static function resubmission(string $confid, string $full, string $hash, int $userid, string $clientid): array {
+    private static function resubmission(
+        string $confid,
+        string $full,
+        string $hash,
+        int $userid,
+        string $clientid,
+        array $context = [],
+        string $runtime = ''
+    ): array {
         $action = self::get_action($confid);
         if (!$action || (int) $action->userid !== $userid) {
             return self::error('confirmation_not_found', 404, 'Unknown confirmation_id for this user.');
         }
-        if ($action->tool !== $full || !hash_equals((string) $action->argshash, $hash)) {
+        $secret = (string) ($context['confirm_secret'] ?? '');
+        if (
+            $action->tool !== $full || !hash_equals((string) $action->argshash, $hash)
+            || ($secret !== '' && (string) $action->clientkey !== self::client_key($clientid))
+        ) {
             self::log('mismatch', $confid, $userid, $full, $clientid);
             return self::error(
                 'confirmation_mismatch',
                 409,
-                'confirmation_id belongs to a different tool or different arguments.'
+                'confirmation_id belongs to a different tool, different arguments or another connection.'
                     . ' A confirmation covers exactly the previewed call.'
             );
         }
+        if ($secret !== '') {
+            return self::inline_decision($action, $userid, $clientid, $context, $runtime);
+        }
+        return self::resubmission_status($action, $userid, $full, $clientid);
+    }
+
+    /**
+     * What a re-submission answers for the request's current state.
+     *
+     * @param \stdClass $action   Row.
+     * @param int       $userid   User.
+     * @param string    $full     Tool.
+     * @param string    $clientid Client.
+     * @return array
+     */
+    private static function resubmission_status(\stdClass $action, int $userid, string $full, string $clientid): array {
+        $confid = (string) $action->confid;
         switch ($action->status) {
             case 'pending':
                 return self::pending_envelope($action, true);
@@ -424,6 +547,174 @@ class confirmation {
     }
 
     /**
+     * A signed runtime re-sent the call with confirmation_id + confirm secret.
+     *
+     * The user clicked Approve / Decline on the runtime's card. Accepted only on a call
+     * that a trusted runtime SIGNED; tool, arguments and connection were already compared.
+     * Single use: the atomic change pending → executing / rejected also requires the
+     * stored secret hash to be unchanged and erases it.
+     *
+     * @param \stdClass $action   Row.
+     * @param int       $userid   User.
+     * @param string    $clientid Client.
+     * @param array     $context  Request context.
+     * @param string    $runtime  Signed runtime.
+     * @return array
+     */
+    private static function inline_decision(
+        \stdClass $action,
+        int $userid,
+        string $clientid,
+        array $context,
+        string $runtime
+    ): array {
+        global $DB;
+        $confid = (string) $action->confid;
+        $full = (string) $action->tool;
+        $ref = ['confirmation_id' => $confid, 'status_url' => self::status_url($confid)];
+        if ($runtime === '') {
+            self::log('secret_refused', $confid, $userid, $full, $clientid);
+            return self::error(
+                'confirmation_secret_not_allowed',
+                403,
+                'This connection may not approve inline. The user confirms on confirm_url.'
+            );
+        }
+        if (in_array($action->status, ['executed', 'failed', 'executing'], true)) {
+            self::log('secret_replay', $confid, $userid, $full, $clientid);
+            return self::error(
+                'confirmation_secret_used',
+                409,
+                'This confirm secret was already used. GET status_url for the result; the action is never run twice.',
+                $ref + ['action_status' => (string) $action->status]
+            );
+        }
+        if ($action->status !== 'pending' || (int) $action->expiresat <= time()) {
+            self::sweep();
+            return self::resubmission_status(self::get_action($confid) ?? $action, $userid, $full, $clientid);
+        }
+        $secret = (string) ($context['confirm_secret'] ?? '');
+        $stored = (string) ($action->confirmsecret ?? '');
+        if (!grant_policy::looks_like($secret, 'csec_') || $stored === '' || !hash_equals($stored, grant_policy::hash_secret($secret))) {
+            self::log('secret_mismatch', $confid, $userid, $full, $clientid);
+            return self::error(
+                'confirmation_secret_invalid',
+                403,
+                'The confirm secret does not belong to this request (or a newer one replaced it).'
+            );
+        }
+        $decision = strtolower(trim((string) ($context['confirm_decision'] ?? '')));
+        if (in_array($decision, ['reject', 'decline'], true)) {
+            if (!self::claim($confid, $userid, 'rejected', $stored)) {
+                $now = self::get_action($confid) ?? $action;
+                return self::resubmission_status($now, $userid, $full, $clientid);
+            }
+            $action = self::get_action($confid);
+            self::log('rejected_inline', $confid, $userid, $full, $clientid, ['runtime' => $runtime]);
+            \local_aiconnect\event\ai_action_rejected::create_from_action($action)->trigger();
+            return self::error(
+                'confirmation_rejected',
+                410,
+                'The user declined this action. Do not retry it unless the user asks again.',
+                ['confirmation_id' => $confid]
+            );
+        }
+        if ($decision !== '' && $decision !== 'approve') {
+            return self::error(
+                'confirmation_decision_invalid',
+                400,
+                'X-Servio-Confirm-Decision must be approve or reject. Nothing was done.',
+                $ref
+            );
+        }
+        if (!self::claim($confid, $userid, 'executing', $stored)) {
+            // Somebody decided it a moment ago (page click / a parallel re-send): never run twice.
+            self::log('secret_replay', $confid, $userid, $full, $clientid);
+            return self::error('confirmation_secret_used', 409, 'This request was already decided. GET status_url for the result.', $ref);
+        }
+        self::log('confirmed_inline', $confid, $userid, $full, $clientid, ['runtime' => $runtime]);
+        $action = self::get_action($confid);
+        $run = self::run_claimed($action, null);
+        $action = $run['action'];
+        $DB->set_field(self::TABLE, 'timedelivered', time(), ['id' => (int) $action->id]);
+
+        $meta = [
+            'confirmation_id' => $confid,
+            'status'          => (string) $action->status,
+            'executed_at'     => self::iso((int) $action->timeexecuted),
+            'decided'         => 'inline',
+            'summary'         => (string) $action->summary,
+        ];
+        // "Approve and remember": a grant bound to a NEW grant token, handed back in a response header only.
+        $remember = grant_policy::parse_remember((string) ($context['remember'] ?? ''));
+        if ($remember !== null) {
+            $made = !$run['failed']
+                ? grant_manager::create_grant($userid, ['tool' => $full, 'risk' => (string) $action->risk,
+                    'clientkey' => (string) $action->clientkey, 'clientid' => (string) $action->clientid,
+                    'runtime' => $runtime], $remember['scope'], $remember['duration'], 'inline_signed', true)
+                : ['error' => 'action_failed'];
+            if (!empty($made['token'])) {
+                grant_policy::set_response_header(grant_policy::HEADER_GRANT, (string) $made['token']);
+                grant_policy::set_response_header(
+                    grant_policy::HEADER_GRANT_EXPIRES,
+                    $made['expires'] ? gmdate('c', (int) $made['expires']) : 'never'
+                );
+                $meta['grant'] = [
+                    'grant_id'   => (int) $made['grant_id'],
+                    'scope'      => $remember['scope'] === 'category' ? grant_policy::CATEGORY_DESTRUCTIVE : 'tool',
+                    'duration'   => $remember['duration'],
+                    'expires_at' => $made['expires'] ? gmdate('c', (int) $made['expires']) : null,
+                ];
+            } else {
+                $reason = (string) ($made['error'] ?? 'unknown');
+                grant_policy::set_response_header(grant_policy::HEADER_GRANT_STATUS, 'refused:' . $reason);
+                $meta['grant'] = ['refused' => $reason];
+            }
+        }
+        $result = $run['result'];
+        if ($run['failed']) {
+            $msg = isset($result['message']) ? (string) $result['message'] : 'The approved action failed.';
+            return [
+                'error'        => (string) ($result['error'] ?? 'execution_failed'),
+                'statusCode'   => (isset($result['statusCode']) && (int) $result['statusCode'] >= 400) ? (int) $result['statusCode'] : 400,
+                'message'      => 'The user approved this action and it ran once, but it FAILED: ' . $msg,
+                'confirmation' => $meta,
+            ];
+        }
+        if (!is_array($result)) {
+            $result = ['result' => $result];
+        }
+        $result['confirmation'] = $meta;
+        return $result;
+    }
+
+    /**
+     * Atomic, single-use move out of 'pending' (optionally only while the stored confirm
+     * secret is still $secrethash). The confirm secret is erased.
+     *
+     * @param string $confid     Confirmation id.
+     * @param int    $userid     Owner (= the deciding user).
+     * @param string $to         'executing' or 'rejected'.
+     * @param string $secrethash Stored secret hash that must still match ('' = any).
+     * @return bool True only for the one request that won.
+     */
+    private static function claim(string $confid, int $userid, string $to, string $secrethash = ''): bool {
+        global $DB;
+        $claim = bin2hex(random_bytes(16));
+        $now = time();
+        $sql = 'UPDATE {' . self::TABLE . "} SET status = ?, claim = ?, timedecided = ?, decidedby = ?, confirmsecret = ''
+                 WHERE confid = ? AND userid = ? AND status = 'pending' AND expiresat > ?";
+        $params = [$to, $claim, $now, $userid, $confid, $userid, $now];
+        if ($secrethash !== '') {
+            $sql .= ' AND confirmsecret = ?';
+            $params[] = $secrethash;
+        }
+        $DB->execute($sql, $params);
+        $row = self::get_action($confid);
+        return $row && $row->status === $to && (string) $row->claim === $claim;
+    }
+
+    /**
      * Stored result of an action that ran (it never runs again).
      *
      * @param \stdClass $action    Action row.
@@ -443,8 +734,11 @@ class confirmation {
             'status'           => $action->status,
             'already_executed' => true,
             'executed_at'      => $when,
+            // A stored answer is a snapshot: what the tool said when it ran.
+            'result_as_of'     => $when,
             'summary'          => (string) $action->summary,
-            'note'             => $note,
+            'note'             => $note . ' The stored result shows the state at result_as_of, not now; read the current'
+                . ' state with a read tool if it matters.',
         ];
         self::mark_delivered($action);
         if ($action->status === 'failed') {
@@ -473,9 +767,10 @@ class confirmation {
      *
      * @param \stdClass $action Action row.
      * @param bool      $reused True when the same request was already waiting.
+     * @param bool      $inline A one-time confirm secret went out in a response header (signed runtime).
      * @return array ['error' => 'confirmation_required', 'statusCode' => 202, 'envelope' => [...]]
      */
-    public static function pending_envelope(\stdClass $action, bool $reused): array {
+    public static function pending_envelope(\stdClass $action, bool $reused, bool $inline = false): array {
         $preview = json_decode((string) $action->previewjson, true);
         $preview = is_array($preview) ? $preview : [];
         $details = json_decode((string) $action->details, true);
@@ -504,7 +799,11 @@ class confirmation {
         if ($reused) {
             $env['reused'] = true;
         }
-        $message = ($reused
+        if ($inline) {
+            // The one-time confirm secret is in the response header only.
+            $env['inline_approval'] = true;
+        }
+        $message = $inline ? self::AGENT_INLINE : (($reused
                 ? 'Not executed, and NO new request was created: this exact action is already waiting for the user'
                     . ' (same confirmation_id). '
                 : 'Not executed. ')
@@ -512,7 +811,7 @@ class confirmation {
             . ' field - and ask them to open confirm_url (signed in to Moodle) to approve or decline. Do NOT call this tool'
             . ' again on your own and do not tell the user it was done. When the user says they confirmed, call it again with'
             . ' the same arguments plus confirmation_id (or GET status_url) to get the result.'
-            . ' (This "message" is an instruction for you, the agent - never show it to the user.)';
+            . ' (This "message" is an instruction for you, the agent - never show it to the user.)');
         $body = array_merge(
             ['success' => false, 'status' => 'pending_confirmation', 'code' => 'confirmation_required', 'message' => $message],
             $env,
@@ -527,11 +826,17 @@ class confirmation {
      * @param string $code   Error code.
      * @param int    $status HTTP status.
      * @param string $msg    Message.
+     * @param array  $extra  Extra fields (no secrets).
      * @return array
      */
-    private static function error(string $code, int $status, string $msg): array {
-        return ['error' => $code, 'statusCode' => $status, 'message' => $msg];
+    private static function error(string $code, int $status, string $msg, array $extra = []): array {
+        return ['error' => $code, 'statusCode' => $status, 'message' => $msg] + $extra;
     }
+
+    /** @var string Agent instruction of a 202 that carries a one-time confirm secret (signed runtime). */
+    public const AGENT_INLINE = 'Not executed. This action needs the user\'s own decision. The app shows the user an approval'
+        . ' card for it; wait for the user to approve or decline there. Do NOT call this tool again on your own and do not'
+        . ' tell the user it was done. (This "message" is an instruction for you, the agent - never show it to the user.)';
 
     // User step.
 
@@ -542,31 +847,26 @@ class confirmation {
      *
      * @param string               $confid        Confirmation id.
      * @param int                  $userid        Logged-in user (must own the action).
-     * @param bool                 $grantautonomy Also let this client run this tool without asking.
+     * @param bool                 $grantautonomy Legacy (v1): also remember this tool until revoked.
      * @param module_registry|null $registry      Test seam.
-     * @return array{ok:bool,status:string,result?:mixed,error?:string}
+     * @param array|null           $remember      "Approve and remember": scope ('tool' | 'category'),
+     *                                            duration ('1h' | 'today' | 'permanent'), apply_waiting (bool).
+     * @return array{ok:bool,status:string,result?:mixed,error?:string,grant?:array,applied?:int}
      */
     public static function confirm(
         string $confid,
         int $userid,
         bool $grantautonomy = false,
-        ?module_registry $registry = null
+        ?module_registry $registry = null,
+        ?array $remember = null
     ): array {
-        global $DB;
         $action = self::get_action($confid);
         if (!$action || (int) $action->userid !== $userid) {
             return ['ok' => false, 'status' => 'not_found', 'error' => 'Unknown action.'];
         }
         // Single use: only one request can move pending → executing.
-        $claim = bin2hex(random_bytes(16));
-        $now = time();
-        $DB->execute(
-            'UPDATE {' . self::TABLE . "} SET status = 'executing', claim = ?, timedecided = ?, decidedby = ?
-              WHERE confid = ? AND userid = ? AND status = 'pending' AND expiresat > ?",
-            [$claim, $now, $userid, $confid, $userid, $now]
-        );
-        $action = self::get_action($confid);
-        if (!$action || $action->status !== 'executing' || (string) $action->claim !== $claim) {
+        if (!self::claim($confid, $userid, 'executing')) {
+            $action = self::get_action($confid);
             self::log(
                 'replay_blocked',
                 $confid,
@@ -578,27 +878,98 @@ class confirmation {
             return ['ok' => false, 'status' => (string) ($action->status ?? 'unknown'),
                 'error' => 'This action can no longer be confirmed (already decided or expired).'];
         }
+        $action = self::get_action($confid);
         self::log('confirmed', $confid, $userid, $action->tool, $action->clientid);
+        $run = self::run_claimed($action, $registry);
+        $failed = $run['failed'];
+        $out = ['ok' => !$failed, 'status' => $failed ? 'failed' : 'executed', 'result' => $run['result']];
 
+        if ($remember === null && $grantautonomy) {
+            $remember = ['scope' => 'tool', 'duration' => 'permanent'];
+        }
+        if (!$failed && $remember && ($remember['duration'] ?? 'once') !== 'once') {
+            $action = $run['action'];
+            $scope = ($remember['scope'] ?? 'tool') === 'category' ? 'category' : 'tool';
+            $made = grant_manager::create_grant($userid, [
+                'tool' => (string) $action->tool, 'risk' => (string) $action->risk, 'clientkey' => (string) $action->clientkey,
+                'clientid' => (string) $action->clientid, 'runtime' => (string) ($action->runtime ?? ''),
+            ], $scope, (string) $remember['duration'], 'confirm_page', false);
+            $out['grant'] = $made;
+            if (!empty($made['grant_id']) && !empty($remember['apply_waiting'])) {
+                $out['applied'] = self::apply_grant_to_waiting($userid, (int) $made['grant_id'], $confid, $registry);
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Run a claimed ('executing') action once, store the result, log + Moodle event.
+     *
+     * @param \stdClass            $action   Claimed row.
+     * @param module_registry|null $registry Test seam.
+     * @return array{action:\stdClass,result:array,failed:bool}
+     */
+    private static function run_claimed(\stdClass $action, ?module_registry $registry): array {
+        global $DB;
         $args = json_decode((string) $action->argsjson, true);
         $args = is_array($args) ? $args : [];
         $result = self::execute_as_confirmed($action, $args, $registry);
         $failed = isset($result['error']);
-
         $DB->update_record(self::TABLE, (object) [
             'id'           => $action->id,
             'status'       => $failed ? 'failed' : 'executed',
             'resultjson'   => json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'timeexecuted' => time(),
         ]);
-        self::log($failed ? 'execution_failed' : 'executed', $confid, $userid, $action->tool, $action->clientid);
-        $action = self::get_action($confid);
+        self::log($failed ? 'execution_failed' : 'executed', $action->confid, (int) $action->userid, $action->tool, $action->clientid);
+        $action = self::get_action((string) $action->confid);
         \local_aiconnect\event\ai_action_confirmed::create_from_action($action)->trigger();
+        return ['action' => $action, 'result' => $result, 'failed' => $failed];
+    }
 
-        if ($grantautonomy && self::autonomy_allowed()) {
-            self::grant($userid, $action->tool, (string) $action->clientid);
+    /**
+     * Approve the other waiting requests the user's new grant covers ("apply to the other
+     * waiting requests").
+     *
+     * Each one passes the same checks as a confirmation by hand (it runs through the
+     * registry as the user), is logged (confirmed_via_grant + executed / execution_failed)
+     * and counted on the grant. Each request runs once, whoever gets there first (atomic
+     * pending → executing). Bounded: after APPLY_WAITING_BUDGET seconds the rest stays waiting.
+     *
+     * @param int                  $userid    The user (must be the logged-in user).
+     * @param int                  $grantid   The new grant.
+     * @param string               $excludeid The request just approved.
+     * @param module_registry|null $registry  Test seam.
+     * @return int Requests approved.
+     */
+    public static function apply_grant_to_waiting(int $userid, int $grantid, string $excludeid, ?module_registry $registry = null): int {
+        global $USER;
+        $grant = grant_manager::load($grantid, $userid);
+        if (!$grant || !empty($grant->revoked) || !grant_policy::user_may_grant($userid) || (int) ($USER->id ?? 0) !== $userid) {
+            return 0;
         }
-        return ['ok' => !$failed, 'status' => $failed ? 'failed' : 'executed', 'result' => $result];
+        $started = microtime(true);
+        $n = 0;
+        foreach (grant_manager::covered_waiting($userid, $grant, $excludeid) as $r) {
+            if (microtime(true) - $started > self::APPLY_WAITING_BUDGET) {
+                break;
+            }
+            if (!self::claim((string) $r->confid, $userid, 'executing')) {
+                continue;
+            }
+            self::log(
+                'confirmed_via_grant',
+                (string) $r->confid,
+                $userid,
+                (string) $r->tool,
+                (string) $r->clientid,
+                ['grant_id' => $grantid]
+            );
+            self::run_claimed(self::get_action((string) $r->confid), $registry);
+            grant_manager::use_grant($grant, (string) $r->tool, '');
+            $n++;
+        }
+        return $n;
     }
 
     /**
@@ -662,17 +1033,10 @@ class confirmation {
      * @return bool True when the action moved to rejected.
      */
     public static function reject(string $confid, int $userid): bool {
-        global $DB;
-        $claim = bin2hex(random_bytes(16));
-        $DB->execute(
-            'UPDATE {' . self::TABLE . "} SET status = 'rejected', claim = ?, timedecided = ?, decidedby = ?
-              WHERE confid = ? AND userid = ? AND status = 'pending'",
-            [$claim, time(), $userid, $confid, $userid]
-        );
-        $action = self::get_action($confid);
-        if (!$action || (int) $action->userid !== $userid || $action->status !== 'rejected' || (string) $action->claim !== $claim) {
+        if (!self::claim($confid, $userid, 'rejected')) {
             return false;
         }
+        $action = self::get_action($confid);
         self::log('rejected', $confid, $userid, $action->tool, $action->clientid);
         \local_aiconnect\event\ai_action_rejected::create_from_action($action)->trigger();
         return true;
@@ -696,6 +1060,8 @@ class confirmation {
         $out = self::public_status($action);
         if (in_array($action->status, ['executed', 'failed'], true)) {
             $out['result'] = json_decode((string) $action->resultjson, true);
+            // A snapshot: what the tool said when it ran.
+            $out['result_as_of'] = $out['executed_at'];
             self::mark_delivered($action);
         }
         return $out;
@@ -820,6 +1186,8 @@ class confirmation {
             'lang'        => $lang,
             'status'      => 'pending',
             'claim'       => '',
+            'confirmsecret' => '',
+            'runtime'     => '',
             'timecreated' => $now,
             'expiresat'   => $now + self::ttl(),
         ];
@@ -949,36 +1317,31 @@ class confirmation {
         $cut = time() - self::KEEP_DAYS * DAYSECS;
         $DB->delete_records_select(self::TABLE, "status <> 'pending' AND status <> 'executing' AND timecreated < ?", [$cut]);
         $DB->delete_records_select(self::LOG, 'timecreated < ?', [$cut]);
+        grant_manager::cleanup();
+        runtime_signature::cleanup();
     }
 
-    // Grants.
+    // Grants (v1 API kept for callers; the rules and storage are grant_policy / grant_manager since 2.3.0).
 
     /**
-     * May users let an agent run a gated tool without asking (site switch)?
+     * May users let an agent run a gated tool without asking (site switches)?
      *
      * @return bool
      */
     public static function autonomy_allowed(): bool {
-        $v = get_config('local_aiconnect', 'confirmation_autonomy');
-        return $v === false || $v === null || $v === '' || (bool) $v;
+        return grant_policy::grants_enabled() && !grant_policy::killed();
     }
 
     /**
-     * Grant autonomy for user + tool + client.
+     * Grant "until revoked" for user + tool + client (v1 API; capability and settings apply).
      *
      * @param int    $userid   User.
      * @param string $tool     Tool.
      * @param string $clientid Client.
      */
     public static function grant(int $userid, string $tool, string $clientid): void {
-        global $DB;
-        if (self::find_grant($userid, $tool, $clientid)) {
-            return;
-        }
-        $id = $DB->insert_record(self::GRANTS, (object) [
-            'userid' => $userid, 'tool' => $tool, 'clientid' => $clientid, 'via' => 'confirm_page', 'timecreated' => time(),
-        ]);
-        self::log('autonomy_granted', '', $userid, $tool, $clientid, ['grant_id' => (int) $id]);
+        grant_manager::create_grant($userid, ['tool' => $tool, 'risk' => 'destructive', 'clientkey' => self::client_key($clientid),
+            'clientid' => $clientid], 'tool', 'permanent', 'confirm_page', false);
     }
 
     /**
@@ -989,18 +1352,11 @@ class confirmation {
      * @return bool
      */
     public static function revoke_grant(int $grantid, int $userid): bool {
-        global $DB;
-        $g = $DB->get_record(self::GRANTS, ['id' => $grantid, 'userid' => $userid]);
-        if (!$g) {
-            return false;
-        }
-        $DB->delete_records(self::GRANTS, ['id' => $grantid]);
-        self::log('autonomy_revoked', '', $userid, $g->tool, $g->clientid, ['grant_id' => $grantid]);
-        return true;
+        return grant_manager::revoke_grant($grantid, $userid);
     }
 
     /**
-     * Find a grant.
+     * A token-less grant in force for user + tool + client, or null.
      *
      * @param int    $userid   User.
      * @param string $tool     Tool.
@@ -1008,20 +1364,18 @@ class confirmation {
      * @return \stdClass|null
      */
     public static function find_grant(int $userid, string $tool, string $clientid): ?\stdClass {
-        global $DB;
-        $row = $DB->get_record(self::GRANTS, ['userid' => $userid, 'tool' => $tool, 'clientid' => $clientid]);
-        return $row ?: null;
+        $status = null;
+        return grant_manager::usable_grant($userid, $tool, self::client_key($clientid), 'destructive', '', $status, '');
     }
 
     /**
-     * Grants of a user.
+     * Grants in force of a user.
      *
      * @param int $userid User.
      * @return array<int,\stdClass>
      */
     public static function list_grants(int $userid): array {
-        global $DB;
-        return array_values($DB->get_records(self::GRANTS, ['userid' => $userid], 'timecreated DESC'));
+        return grant_manager::list_grants($userid);
     }
 
     // Log.
@@ -1095,7 +1449,7 @@ class confirmation {
      * @param string $clientid OAuth client id.
      * @return string
      */
-    private static function client_key(string $clientid): string {
+    public static function client_key(string $clientid): string {
         return 'rest:' . ($clientid === '' ? 'unknown' : \core_text::substr($clientid, 0, 100));
     }
 
@@ -1152,7 +1506,7 @@ class confirmation {
      * @param int $ts Time.
      * @return string|null
      */
-    private static function iso(int $ts): ?string {
+    public static function iso(int $ts): ?string {
         return $ts > 0 ? gmdate('c', $ts) : null;
     }
 
@@ -1179,9 +1533,16 @@ class confirmation {
             'status_url_template' => self::api_base() . '/confirmations.php?id={confirmation_id}',
             'confirm_page'        => (new \moodle_url('/local/aiconnect/aiactions.php'))->out(false),
             'confirmed_by'        => 'user',
-            'autonomy'            => self::autonomy_allowed(),
+            'autonomy'            => self::autonomy_allowed()
+                ? 'per-user grant (one tool or all destructive tools; financial tools per tool only), time-limited or'
+                    . ' until revoked by the user'
+                : false,
+            'ttl_seconds'         => self::ttl(),
             'tools'               => $names,
-        ];
+            // Confirmation v2: inline approval + grant tokens for a SIGNED client runtime (headers only).
+            // Same shape as the XenForo, WordPress and Drupal cores.
+            'version'             => 2,
+        ] + grant_policy::manifest_block(self::api_base(), self::ttl());
     }
 
     /** @var string Instructions for agents (manifest `instructions`). */
@@ -1189,5 +1550,8 @@ class confirmation {
         . ' They are marked "confirmation" in this manifest. Calling one does NOT execute it: you get HTTP 202 with'
         . ' status=pending_confirmation, a summary and confirm_url. Show the user the summary and the link, say nothing'
         . ' has happened yet, and never repeat the call on your own. Only the user can confirm, signed in to Moodle.'
-        . ' After they confirm, send the same call with confirmation_id (or GET status_url) to read the result.';
+        . ' After they confirm, send the same call with confirmation_id (or GET status_url) to read the result.'
+        . ' An app that signs its requests (see confirmation.runtime_signature) may instead show the user an approval card'
+        . ' (confirmation.inline); a grant the user gave lets a tool run without asking. Never pass confirm, confirm_secret'
+        . ' or grant_token as tool arguments - they are ignored.';
 }

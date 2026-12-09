@@ -49,7 +49,12 @@ class http {
             header('Vary: Origin');
         }
 
-        header('Access-Control-Allow-Headers: Authorization, Content-Type');
+        // Confirmation v2 (signed runtime) headers too; a browser client may read the response headers it needs.
+        header('Access-Control-Allow-Headers: Authorization, Content-Type, X-Servio-Grant, X-Servio-Confirm-Secret,'
+            . ' X-Servio-Confirm-Decision, X-Servio-Remember, X-Servio-Runtime, X-Servio-Runtime-Kid, X-Servio-Runtime-Ts,'
+            . ' X-Servio-Runtime-Nonce, X-Servio-Runtime-Sig');
+        header('Access-Control-Expose-Headers: X-Servio-Grant, X-Servio-Grant-Status, X-Servio-Grant-Expires,'
+            . ' X-Servio-Confirm-Secret');
         header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
         header('Access-Control-Max-Age: 86400');
     }

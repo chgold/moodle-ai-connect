@@ -5,6 +5,44 @@ All notable changes to `local_aiconnect` are documented here. Format follows
 semantic versioning.
 
 
+## [2.3.0] — 2026-12-09
+
+### Added
+- **User confirmation v2** (same contract as AI Connect for XenForo 1.2.93, WordPress bridge 1.3.0, Drupal 1.13.0;
+  `docs/confirmation-v2.md`). Actions that need the user's confirmation can now also be:
+  - **approved inside goldnat** (inline card): a call that goldnat SIGNS (servio-runtime-v1, Ed25519) gets a one-time
+    confirm secret in the `X-Servio-Confirm-Secret` response header; the user's Approve / Decline click is sent back with
+    it. The app is recognised only by the signature — never by the token's client id — so the token from the site's own
+    token page works, and another AI app holding the same token never gets the secret.
+  - **approved and remembered**: for one hour, until the end of today (the user's time zone), for one conversation
+    (24 h at most) or until the user removes it; for one tool or for all hard-to-undo actions. Actions that involve money
+    are remembered only per tool. Grant tokens travel in headers only and are stored as HMAC.
+- Capability **`local/aiconnect:standinggrant`** ("Let AI apps act without asking"): managers by default (and site
+  administrators). Checked on every use. Users without it confirm every action one by one.
+- Page **My AI permissions** (`aipermissions.php`): see, remove and add rules; history. On the confirm page: "Approve and
+  remember for …", scope, and "also approve the other waiting requests this rule covers".
+- Grant request page (`grantrequest.php`, the app's settings toggle) + grants API (`grants.php`: exchange, list, revoke)
+  for signed calls only; exact redirect URI match, PKCE S256, one-time 5-minute code.
+- Site settings: allow new permissions, emergency stop, "all hard-to-undo actions" permissions, "until I remove it"
+  permissions, tools that always ask, e-mail on a new permission (off), trusted AI apps (goldnat).
+- A Moodle notification (the bell, not an e-mail) tells the user when an app is given a permission; e-mail only when the
+  administrator turns it on.
+- Moodle events (grant created / removed / used / refused) + confirmation-log rows for every step; admin page
+  "AI Connect: refused app signatures".
+- OAuth client `goldnat` ("goldnat (goldnat.ai)") registered on install / upgrade.
+- Stored results of a confirmed action carry `result_as_of` (a snapshot of when it ran).
+
+### Changed
+- The v1 setting "Allow users to let an agent act without asking" is replaced by the settings above (off stays off).
+  v1 "let this agent run this tool without asking me" rows become "until I remove it" grants, honoured only for users
+  with the new capability — teachers and students now confirm each such action again (nothing runs unasked).
+
+### Tests
+- `tests/regression/confirmation-v2-regression.php` 148/148 (signature, inline approval, grant tokens, category vs
+  financial, permanent, switches, capability ceiling, revoke, pages, grant request, the paid add-ons' destructive tools,
+  keys, audit); PHPUnit local_aiconnect 93/93.
+
+
 ## [2.2.15] — 2026-12-03
 
 ### Security

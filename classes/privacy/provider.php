@@ -113,6 +113,15 @@ class provider implements
             'timecreated' => 'privacy:metadata:local_aiconnect_pending:timecreated',
         ], 'privacy:metadata:local_aiconnect_autonomy');
 
+        $collection->add_database_table('local_aiconnect_grant', [
+            'userid'      => 'privacy:metadata:local_aiconnect_grant:userid',
+            'tool'        => 'privacy:metadata:local_aiconnect_grant:tool',
+            'clientid'    => 'privacy:metadata:local_aiconnect_grant:clientid',
+            'timegranted' => 'privacy:metadata:local_aiconnect_pending:timecreated',
+            'expires'     => 'privacy:metadata:local_aiconnect_grant:expires',
+            'lastusedip'  => 'privacy:metadata:local_aiconnect_grant:lastusedip',
+        ], 'privacy:metadata:local_aiconnect_grant');
+
         $collection->add_database_table('local_aiconnect_conflog', [
             'userid'      => 'privacy:metadata:local_aiconnect_conflog:userid',
             'actorid'     => 'privacy:metadata:local_aiconnect_conflog:actorid',
@@ -142,6 +151,7 @@ class provider implements
             || $DB->record_exists('local_aiconnect_blocked', ['blockedby' => $userid])
             || $DB->record_exists('local_aiconnect_pending', ['userid' => $userid])
             || $DB->record_exists('local_aiconnect_autonomy', ['userid' => $userid])
+            || $DB->record_exists('local_aiconnect_grant', ['userid' => $userid])
             || $DB->record_exists('local_aiconnect_conflog', ['userid' => $userid])
             || $DB->record_exists('local_aiconnect_conflog', ['actorid' => $userid])
         ) {
@@ -170,6 +180,7 @@ class provider implements
         $userlist->add_from_sql('userid', 'SELECT DISTINCT userid FROM {local_aiconnect_blocked}', []);
         $userlist->add_from_sql('userid', 'SELECT DISTINCT userid FROM {local_aiconnect_pending}', []);
         $userlist->add_from_sql('userid', 'SELECT DISTINCT userid FROM {local_aiconnect_autonomy}', []);
+        $userlist->add_from_sql('userid', 'SELECT DISTINCT userid FROM {local_aiconnect_grant}', []);
         $userlist->add_from_sql('userid', 'SELECT DISTINCT userid FROM {local_aiconnect_conflog}', []);
         $userlist->add_from_sql(
             'actorid',
@@ -297,6 +308,19 @@ class provider implements
             $writer->export_data(['local_aiconnect', 'ai_autonomy'], (object) ['grants' => $out]);
         }
 
+        $standing = $DB->get_records('local_aiconnect_grant', ['userid' => $userid], 'timegranted ASC');
+        if ($standing) {
+            $out = [];
+            foreach ($standing as $g) {
+                $out[] = (object) ['tool' => $g->tool, 'client_id' => $g->clientid, 'runtime' => $g->runtime,
+                    'duration' => $g->duration, 'given' => transform::datetime($g->timegranted),
+                    'expires' => $g->expires ? transform::datetime($g->expires) : null,
+                    'revoked' => $g->revoked ? transform::datetime($g->revoked) : null, 'use_count' => (int) $g->usecount,
+                    'last_used' => $g->lastused ? transform::datetime($g->lastused) : null, 'last_used_ip' => $g->lastusedip];
+            }
+            $writer->export_data(['local_aiconnect', 'ai_permissions'], (object) ['grants' => $out]);
+        }
+
         $log = $DB->get_records_select(
             'local_aiconnect_conflog',
             'userid = ? OR actorid = ?',
@@ -330,6 +354,7 @@ class provider implements
         $DB->delete_records('local_aiconnect_blocked', []);
         $DB->delete_records('local_aiconnect_pending', []);
         $DB->delete_records('local_aiconnect_autonomy', []);
+        $DB->delete_records('local_aiconnect_grant', []);
         $DB->delete_records('local_aiconnect_conflog', []);
     }
 
@@ -382,6 +407,7 @@ class provider implements
         $DB->delete_records_select('local_aiconnect_blocked', "userid $insql", $params);
         $DB->delete_records_select('local_aiconnect_pending', "userid $insql", $params);
         $DB->delete_records_select('local_aiconnect_autonomy', "userid $insql", $params);
+        $DB->delete_records_select('local_aiconnect_grant', "userid $insql", $params);
         $DB->delete_records_select('local_aiconnect_conflog', "userid $insql", $params);
         $DB->set_field_select('local_aiconnect_conflog', 'actorid', null, "actorid $insql", $params);
 

@@ -51,7 +51,8 @@ class tools_controller {
      * @param array  $params Decoded JSON request body.
      * @param int    $userid Authenticated Moodle user id.
      * @param string $scope  Scopes granted to the bearer token.
-     * @param array  $extra  clientid + tokenprefix of the bearer token (confirmation binding).
+     * @param array  $extra  clientid + tokenprefix of the bearer token (confirmation binding); http + the
+     *                       confirmation v2 request headers (grant_token, confirm_secret, confirm_decision, remember).
      * @return array Tool response. On error, contains an `error` key.
      */
     public function execute(string $tool, array $params, int $userid, string $scope, array $extra = []): array {
@@ -60,6 +61,14 @@ class tools_controller {
             'scope'       => $scope,
             'clientid'    => (string) ($extra['clientid'] ?? ''),
             'tokenprefix' => (string) ($extra['tokenprefix'] ?? ''),
+            // Confirmation v2: values a client RUNTIME sends in request headers (never tool
+            // arguments, so the model cannot set them). 'http' marks a direct HTTP call, the
+            // only kind that can carry a runtime signature (verified lazily by the gate).
+            'http'             => !empty($extra['http']),
+            'grant_token'      => (string) ($extra['grant_token'] ?? ''),
+            'confirm_secret'   => (string) ($extra['confirm_secret'] ?? ''),
+            'confirm_decision' => (string) ($extra['confirm_decision'] ?? ''),
+            'remember'         => (string) ($extra['remember'] ?? ''),
         ]);
     }
 

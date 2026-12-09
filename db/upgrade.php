@@ -232,5 +232,70 @@ function xmldb_local_aiconnect_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026112400, 'local', 'aiconnect');
     }
 
+    if ($oldversion < 2026120900) {
+        // 2.3.0: user confirmation v2 — standing grants + signed runtime (goldnat).
+        $table = new xmldb_table('local_aiconnect_pending');
+        $field = new xmldb_field('confirmsecret', XMLDB_TYPE_CHAR, '64', null, null, null, null, 'timedelivered');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('runtime', XMLDB_TYPE_CHAR, '40', null, null, null, null, 'confirmsecret');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        foreach (['local_aiconnect_grant', 'local_aiconnect_rtnonce'] as $name) {
+            if (!$dbman->table_exists(new xmldb_table($name))) {
+                $dbman->install_one_table_from_xmldb_file(__DIR__ . '/install.xml', $name);
+            }
+        }
+
+        // v1 "let this agent run this tool without asking" rows become token-less tool grants
+        // "until I remove it". They are honoured only for users who hold the new capability
+        // local/aiconnect:standinggrant (manager archetype by default) — everybody else
+        // confirms every action one by one again, which is safe (nothing runs unasked).
+        $rows = $DB->get_records('local_aiconnect_autonomy');
+        foreach ($rows as $r) {
+            $DB->insert_record('local_aiconnect_grant', (object) [
+                'userid' => (int) $r->userid, 'tool' => substr((string) $r->tool, 0, 120),
+                'clientkey' => 'rest:' . substr((string) $r->clientid, 0, 100), 'clientid' => substr((string) $r->clientid, 0, 128),
+                'runtime' => '', 'scopetype' => 'tool', 'duration' => 'permanent', 'timegranted' => (int) $r->timecreated,
+                'grantedvia' => 'v1_autonomy', 'expires' => 0, 'revoked' => 0, 'state' => 'active', 'tokenhash' => '',
+                'tokenprefix' => '', 'codehash' => '', 'codechallenge' => '', 'codeexpires' => 0, 'usecount' => 0,
+                'lastused' => 0, 'lastusedip' => '',
+            ]);
+            $DB->delete_records('local_aiconnect_autonomy', ['id' => $r->id]);
+        }
+
+        // Settings: the v1 site switch "allow autonomy" (off) becomes "allow new grants" (off).
+        $defaults = ['grants_enabled' => 1, 'grants_kill_switch' => 0, 'grants_category' => 1, 'grants_permanent' => 1,
+            'grants_never' => '', 'grants_email' => 0, 'trusted_runtimes' => 'goldnat'];
+        $old = get_config('local_aiconnect', 'confirmation_autonomy');
+        if ($old !== false && $old !== '' && (int) $old === 0) {
+            $defaults['grants_enabled'] = 0;
+        }
+        foreach ($defaults as $k => $v) {
+            if (get_config('local_aiconnect', $k) === false) {
+                set_config($k, $v, 'local_aiconnect');
+            }
+        }
+        \local_aiconnect\local\grant_policy::site_key();
+
+        // goldnat's own OAuth client (owner decision 2026-12-08): goldnat prefers a client named
+        // 'goldnat'; webmcp-master stays for existing connections.
+        if (!$DB->record_exists('local_aiconnect_clients', ['client_id' => 'goldnat'])) {
+            $DB->insert_record('local_aiconnect_clients', (object) [
+                'client_id' => 'goldnat', 'client_name' => 'goldnat (goldnat.ai)',
+                'redirect_uris' => json_encode(
+                    [\local_aiconnect\lib\redirect_uri::OOB, 'https://goldnat.ai/oauth/callback'],
+                    JSON_UNESCAPED_SLASHES
+                ),
+                'scopes' => 'read write delete manage_users', 'timecreated' => time(),
+            ]);
+        }
+        \local_aiconnect\lib\redirect_uri::apply_official();
+
+        upgrade_plugin_savepoint(true, 2026120900, 'local', 'aiconnect');
+    }
+
     return true;
 }
