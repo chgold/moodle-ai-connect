@@ -5,6 +5,14 @@ All notable changes to `local_aiconnect` are documented here. Format follows
 semantic versioning.
 
 
+## [2.3.1] — 2026-12-09
+
+### Fixed
+- Error codes: a tool that is refused now answers like the site does — 403 `forbidden` (no permission, no access to the
+  course), 404 `not_found` (the object does not exist or is hidden from you), 401 `unauthorized` (session expired) —
+  instead of 400 `tool_error`. Moodle's own error code is kept in `reason`. Done once in the tool dispatcher, so it
+  covers the core tools and every add-on (their own `*_not_found` / `*_denied` codes get 404 / 403 too).
+
 ## [2.3.0] — 2026-12-09
 
 ### Added

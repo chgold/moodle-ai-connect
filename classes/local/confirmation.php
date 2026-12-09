@@ -408,6 +408,11 @@ class confirmation {
         } catch (\required_capability_exception $e) {
             return ['error' => 'insufficient_capability', 'statusCode' => 403, 'message' => $e->getMessage()];
         } catch (\Throwable $e) {
+            // A target that does not exist (or that the user may not see) answers as the site: 404 / 403.
+            $refusal = module_base::exception_refusal($e);
+            if ($refusal !== null) {
+                return $refusal;
+            }
             debugging('local_aiconnect confirmation preview ' . $short . ' failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return ['error' => 'preview_failed', 'message' => 'Could not prepare the preview: ' . $e->getMessage()];
         }

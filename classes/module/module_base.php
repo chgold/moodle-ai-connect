@@ -174,14 +174,95 @@ abstract class module_base {
         }
 
         try {
-            return $this->{$method}($params, $context);
+            return self::with_status($this->{$method}($params, $context));
         } catch (\invalid_parameter_exception $e) {
-            return ['error' => 'tool_error', 'message' => $e->getMessage()];
+            return ['error' => 'tool_error', 'message' => $e->getMessage(), 'statusCode' => 400];
         } catch (\Throwable $e) {
+            $refusal = self::exception_refusal($e);
+            if ($refusal !== null) {
+                return $refusal;
+            }
             debugging('local_aiconnect module ' . $this->module_name . '.' . $toolname
                 . ' failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return ['error' => 'tool_error', 'message' => $e->getMessage()];
         }
+    }
+
+    /** @var string[] Moodle error codes that mean "this object does not exist (for you)" — the site's "not found". */
+    private const NOT_FOUND_ERRORCODES = ['invalidcourseid', 'invalidcoursemodule', 'invalidcmorid', 'invalidrecord',
+        'invalidrecordunknown', 'invaliduser', 'invaliduserid', 'invalidcategoryid', 'unknowncategory', 'cannotfindcategory',
+        'invalidforumid', 'invaliddiscussionid', 'invalidpostid', 'invalidquizid', 'invalidid', 'invalidcontext',
+        'cannotfinduser', 'usernotavailable', 'coursehidden', 'invalidroleid', 'cannotfindcourse'];
+
+    /** @var string[] Moodle error codes that mean "you may not do / see this" — the site's "no permission". */
+    private const FORBIDDEN_ERRORCODES = ['nopermissions', 'accessdenied', 'nopermissiontoviewpage', 'noaccess',
+        'requireloginerror', 'notenrolled', 'cannotviewprofile', 'sitepolicynotagreed', 'activityiscurrentlyhidden',
+        'nopermissiontoshow', 'notingroup'];
+
+    /**
+     * The HTTP status a refusal code stands for — the answer the site itself gives (401 not signed in,
+     * 403 no permission, 404 not found). Stable codes: unauthorized / forbidden / not_found, plus every
+     * "<thing>_not_found", "<thing>_denied", "<thing>_not_allowed" a tool already returns.
+     *
+     * @param string $code Error code of a tool answer.
+     * @return int|null 401 / 403 / 404, or null for any other error (left to the endpoint's table, 400 by default).
+     */
+    public static function status_for_error(string $code): ?int {
+        if (preg_match('/^(unauthorized|login_required|not_logged_in|authentication_required)$/', $code)) {
+            return 401;
+        }
+        if (preg_match('/^(not_?found|[a-z0-9_]+_not_found)$/', $code)) {
+            return 404;
+        }
+        $forbidden = '/^(forbidden|no_?permission|permission_denied|access_denied|user_not_permitted|not_allowed'
+            . '|[a-z0-9_]+_denied|[a-z0-9_]+_not_allowed)$/';
+        if (preg_match($forbidden, $code)) {
+            return 403;
+        }
+        return null;
+    }
+
+    /**
+     * Add the HTTP status to a refusal that has none (see status_for_error()); any other answer unchanged.
+     *
+     * @param array $result Tool answer.
+     * @return array
+     */
+    public static function with_status(array $result): array {
+        if (isset($result['error']) && is_string($result['error']) && !isset($result['statusCode'])) {
+            $status = self::status_for_error($result['error']);
+            if ($status !== null) {
+                $result['statusCode'] = $status;
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * A Moodle exception that is a refusal, as the answer the site gives: not signed in (401), no permission
+     * (403: required_capability_exception, require_login_exception, ...) or not found (404:
+     * dml_missing_record_exception, invalidcourseid, ...). `reason` keeps Moodle's own error code.
+     *
+     * @param \Throwable $e Exception thrown by a tool.
+     * @return array|null Error envelope, or null when the exception is not a refusal.
+     */
+    public static function exception_refusal(\Throwable $e): ?array {
+        $errorcode = $e instanceof \moodle_exception ? (string) $e->errorcode : '';
+        $message = $e->getMessage();
+        if ($e instanceof \require_login_session_timeout_exception) {
+            return ['error' => 'unauthorized', 'message' => $message, 'statusCode' => 401, 'reason' => $errorcode];
+        }
+        $notfound = $e instanceof \dml_missing_record_exception || in_array($errorcode, self::NOT_FOUND_ERRORCODES, true)
+            || ($errorcode === 'generalexceptionmessage' && preg_match('/\bnot found\b/i', $message));
+        if ($notfound) {
+            return ['error' => 'not_found', 'message' => $message, 'statusCode' => 404, 'reason' => $errorcode ?: 'missingrecord'];
+        }
+        $forbidden = $e instanceof \required_capability_exception || $e instanceof \require_login_exception
+            || in_array($errorcode, self::FORBIDDEN_ERRORCODES, true);
+        if ($forbidden) {
+            return ['error' => 'forbidden', 'message' => $message, 'statusCode' => 403, 'reason' => $errorcode];
+        }
+        return null;
     }
 
     /**

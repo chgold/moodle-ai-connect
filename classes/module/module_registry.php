@@ -117,7 +117,19 @@ class module_registry {
             return ['error' => 'tool_not_found', 'message' => "Unknown tool: {$toolname}"];
         }
         [, $shortname] = explode('.', $toolname, 2);
-        return $this->tool_index[$toolname]->execute_tool($shortname, $params, $context);
+        try {
+            $result = $this->tool_index[$toolname]->execute_tool($shortname, $params, $context);
+        } catch (\Throwable $e) {
+            // A module's own execute_tool() (add-ons override it for their permission maps) can throw before the
+            // base class catches: a refusal still answers as the site does.
+            $refusal = module_base::exception_refusal($e);
+            if ($refusal === null) {
+                throw $e;
+            }
+            return $refusal;
+        }
+        // One place for every module (core and add-ons): a refusal carries the site's status (401/403/404).
+        return module_base::with_status($result);
     }
 
     /** @var int Minimum in-process calls per user per minute (an assistant answer may need ~25). */
