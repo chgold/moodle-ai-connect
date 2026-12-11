@@ -513,7 +513,7 @@ HTML;
         $sitename = !empty($SITE->fullname) ? $SITE->fullname : $sitemcp;
 
         $manifest = $base . '/api/aiconnect-manifest';
-        $tokenurl = $base . '/api/aiconnect-oauth';
+        $tokenurl = $base . '/api/aiconnect-oauth?action=token';
 
         $readtools = [
             ['name' => 'moodle.getCourses',     'hint' => 'List available courses'],

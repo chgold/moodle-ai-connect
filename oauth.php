@@ -28,6 +28,22 @@ use local_aiconnect\controller\oauth_controller;
 use local_aiconnect\lib\http;
 use local_aiconnect\middleware\auth_middleware;
 
+/**
+ * True when the request body (form or JSON) has a grant_type, i.e. it is an OAuth token request.
+ *
+ * @return bool
+ */
+function local_aiconnect_oauth_body_has_grant(): bool {
+    if (optional_param('grant_type', '', PARAM_ALPHANUMEXT) !== '') {
+        return true;
+    }
+    if (stripos((string) ($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') !== false) {
+        $body = json_decode((string) file_get_contents('php://input'), true);
+        return is_array($body) && !empty($body['grant_type']);
+    }
+    return false;
+}
+
 http::send_cors_headers();
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
@@ -36,7 +52,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
 }
 
 try {
-    $action = required_param('action', PARAM_ALPHANUMEXT);
+    $action = optional_param('action', '', PARAM_ALPHANUMEXT);
+    if ($action === '' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && local_aiconnect_oauth_body_has_grant()) {
+        // The token_url printed in prompts up to 2.3.1 is /api/aiconnect-oauth without ?action=token, and agents
+        // (goldnat) refresh there: a POST that carries grant_type is a token request (RFC 6749 section 3.2).
+        $action = 'token';
+    }
+    if ($action === '') {
+        throw new \moodle_exception('missingparam', 'error', '', 'action');
+    }
 
     // Per-IP rate limit on OAuth endpoints — token and revoke get a higher
     // budget: clients legitimately retry token exchanges, and RFC 7009 callers
