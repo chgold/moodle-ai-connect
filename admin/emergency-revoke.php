@@ -28,6 +28,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- bootstrap.php loads config.php (also when local/aiconnect is a symlink).
 require(__DIR__ . '/../bootstrap.php');
 
 use local_aiconnect\service\token_registry;
@@ -37,7 +38,7 @@ admin_externalpage_setup('local_aiconnect_emergency');
 $context = context_system::instance();
 require_capability('moodle/site:config', $context);
 
-// ── Execute on confirmed POST ─────────────────────────────────────────────
+// Execute on confirmed POST.
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_sesskey();
@@ -72,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// ── GET: show confirmation form ───────────────────────────────────────────
+// GET: show confirmation form.
 
 $PAGE->set_url('/local/aiconnect/admin/emergency-revoke.php');
 $PAGE->set_title(get_string('admin_emergency_heading', 'local_aiconnect'));

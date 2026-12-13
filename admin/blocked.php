@@ -22,6 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- bootstrap.php loads config.php (also when local/aiconnect is a symlink).
 require(__DIR__ . '/../bootstrap.php');
 
 use local_aiconnect\service\user_blocking;
@@ -34,7 +35,7 @@ require_capability('moodle/site:config', $context);
 $action = optional_param('action', '', PARAM_ALPHA);
 $userid = optional_param('userid', 0, PARAM_INT);
 
-// ── Handle actions ──────────────────────────────────────────────────────────
+// Handle actions.
 
 if ($action === 'block' && $userid > 0) {
     require_sesskey();
@@ -69,7 +70,7 @@ if ($action === 'unblock' && $userid > 0) {
     );
 }
 
-// ── Page setup ───────────────────────────────────────────────────────────────
+// Page setup.
 
 $PAGE->set_url('/local/aiconnect/admin/blocked.php');
 $PAGE->set_title(get_string('admin_blocked_heading', 'local_aiconnect'));
@@ -81,12 +82,12 @@ $sesskey  = sesskey();
 $baseurl  = new moodle_url('/local/aiconnect/admin/blocked.php');
 $rows     = user_blocking::get_blocked_users();
 
-// ── Heading ──────────────────────────────────────────────────────────────────
+// Heading.
 
 echo '<h2>' . get_string('admin_blocked_heading', 'local_aiconnect') . '</h2>';
 echo '<p>' . get_string('admin_blocked_desc', 'local_aiconnect') . '</p>';
 
-// ── Block-a-new-user form ────────────────────────────────────────────────────
+// Block-a-new-user form.
 
 echo '<form method="POST" action="' . s($baseurl->out(false)) . '" style="margin-bottom:18px">';
 echo '<input type="hidden" name="sesskey" value="' . s($sesskey) . '">';
@@ -99,7 +100,7 @@ echo '<button type="submit" class="btn btn-sm btn-warning"'
     . '</button>';
 echo '</form>';
 
-// ── Blocked-users table ──────────────────────────────────────────────────────
+// Blocked-users table.
 
 if (empty($rows)) {
     echo $OUTPUT->notification(get_string('admin_blocked_none', 'local_aiconnect'), 'info');

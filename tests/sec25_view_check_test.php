@@ -26,9 +26,9 @@ namespace local_aiconnect;
 
 use local_aiconnect\controller\tools_controller;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
+ * Unit tests for sec25 view check.
+ *
  * @covers \local_aiconnect\module\core_module
  * @covers \local_aiconnect\module\content_module
  * @covers \local_aiconnect\local\activity_access
@@ -162,8 +162,10 @@ final class sec25_view_check_test extends \advanced_testcase {
         $json = json_encode($this->run_tool('moodle.getForumPosts', ['discussionid' => (int) $disc->id]));
         $this->assertStringContainsString('OPENPOST', $json);
         $this->assertStringNotContainsString('PRIVATEWORD', $json);
-        $json = json_encode($this->run_tool('moodle.searchForumPosts',
-            ['courseid' => (int) $this->course->id, 'search' => 'PRIVATEWORD']));
+        $json = json_encode($this->run_tool(
+            'moodle.searchForumPosts',
+            ['courseid' => (int) $this->course->id, 'search' => 'PRIVATEWORD']
+        ));
         $this->assertStringNotContainsString('PRIVATEWORD', $json);
         $json = json_encode($this->run_tool('moodle.getForumPosts', ['discussionid' => (int) $disc->id], $this->other));
         $this->assertStringContainsString('PRIVATEWORD', $json);

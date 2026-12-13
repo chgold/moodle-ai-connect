@@ -69,8 +69,8 @@ final class grant_policy_test extends \advanced_testcase {
         $auth = 'Bearer t0ken';
         $uri = $o['uri'] ?? '/local/aiconnect/v1/tools/x.y';
         $host = parse_url((new \moodle_url('/'))->out(false), PHP_URL_HOST);
-        $msg = "servio-runtime-v1\nPOST\n" . ($o['sign_host'] ?? $host) . "\n" . ($o['sign_uri'] ?? $uri) . "\n" . $ts . "\n" . $nonce
-            . "\n" . hash('sha256', $o['sign_body'] ?? $body) . "\n" . hash('sha256', $auth);
+        $msg = "servio-runtime-v1\nPOST\n" . ($o['sign_host'] ?? $host) . "\n" . ($o['sign_uri'] ?? $uri)
+            . "\n" . $ts . "\n" . $nonce . "\n" . hash('sha256', $o['sign_body'] ?? $body) . "\n" . hash('sha256', $auth);
         return ['headers' => ['runtime' => 'goldnat', 'kid' => $this->kid, 'ts' => $ts, 'nonce' => $nonce,
             'sig' => $b64(sodium_crypto_sign_detached($msg, $this->sk))], 'method' => 'POST', 'uri' => $uri, 'body' => $body,
             'host' => $o['host'] ?? $host, 'authorization' => $auth];
@@ -106,8 +106,10 @@ final class grant_policy_test extends \advanced_testcase {
         $end->setTimezone(new \DateTimeZone('Asia/Jerusalem'));
         $end->setTime(23, 59, 59);
         $this->assertSame($end->getTimestamp(), grant_policy::expires_for('today', $now, 'Asia/Jerusalem'));
-        $this->assertSame(['scope' => 'category', 'duration' => '1h'],
-            grant_policy::parse_remember('scope=category:destructive; duration=1h'));
+        $this->assertSame(
+            ['scope' => 'category', 'duration' => '1h'],
+            grant_policy::parse_remember('scope=category:destructive; duration=1h')
+        );
         $this->assertNull(grant_policy::parse_remember('scope=tool; duration=once'));
         $this->assertTrue(grant_policy::looks_like(grant_policy::new_secret('sgr_'), 'sgr_'));
         $this->assertNotSame(grant_policy::hash_secret('a'), grant_policy::hash_secret('b'));
@@ -136,7 +138,10 @@ final class grant_policy_test extends \advanced_testcase {
         $this->assertSame('goldnat', runtime_signature::verify()['runtime']);
         // A proxy that stripped the site's folder.
         set_config('public_base_url', 'https://example.org/moodle', 'local_aiconnect');
-        runtime_signature::reset($this->signed(['sign_uri' => '/moodle/local/aiconnect/v1/tools/x.y', 'sign_host' => 'example.org']));
+        runtime_signature::reset($this->signed([
+            'sign_uri' => '/moodle/local/aiconnect/v1/tools/x.y',
+            'sign_host' => 'example.org',
+        ]));
         $this->assertSame('goldnat', runtime_signature::verify()['runtime']);
         set_config('trusted_runtimes', '', 'local_aiconnect');
         runtime_signature::reset($this->signed());

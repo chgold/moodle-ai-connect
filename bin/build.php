@@ -1,4 +1,3 @@
-#!/usr/bin/env php
 <?php
 // This file is part of Moodle - http://moodle.org/
 //
@@ -27,6 +26,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- packaging script, not a Moodle page.
 $source = realpath(__DIR__ . '/..');
 $dist   = $source . '/dist';
 

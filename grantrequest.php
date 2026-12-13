@@ -31,6 +31,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- bootstrap.php loads config.php (also when local/aiconnect is a symlink).
 require(__DIR__ . '/bootstrap.php');
 
 use local_aiconnect\lib\redirect_uri;
@@ -46,7 +47,10 @@ if ($authheader === '' && function_exists('getallheaders')) {
 if ($authheader !== '') {
     http_response_code(403);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['error' => 'session_required', 'message' => 'A grant request is decided by the signed-in user in a browser.']);
+    echo json_encode([
+        'error' => 'session_required',
+        'message' => 'A grant request is decided by the signed-in user in a browser.',
+    ]);
     exit;
 }
 
@@ -90,7 +94,10 @@ if ($params['client_id'] === '' || !$DB->record_exists('local_aiconnect_clients'
     $error = 'redirect_uri';
 } else if ($params['code_challenge_method'] !== 'S256' || !preg_match('/^[A-Za-z0-9_-]{43}$/', $params['code_challenge'])) {
     $error = 'pkce';
-} else if (!in_array($scope, grant_policy::SCOPES, true) || !in_array($params['duration'], ['1h', 'today', 'conversation', 'permanent'], true)) {
+} else if (
+    !in_array($scope, grant_policy::SCOPES, true)
+    || !in_array($params['duration'], ['1h', 'today', 'conversation', 'permanent'], true)
+) {
     $error = 'bad_request';
 } else if ($scope === 'tool') {
     $found = null;
@@ -159,7 +166,14 @@ if ($do !== '') {
         }
         redirect($back(['grant_code' => $made['code'], 'state' => $params['state']]));
     }
-    \local_aiconnect\local\confirmation::log('grant_refused', '', $userid, $tool, $params['client_id'], ['reason' => 'user_denied']);
+    \local_aiconnect\local\confirmation::log(
+        'grant_refused',
+        '',
+        $userid,
+        $tool,
+        $params['client_id'],
+        ['reason' => 'user_denied']
+    );
     if ($oob) {
         redirect(new moodle_url('/local/aiconnect/aipermissions.php'), get_string('grantreq_denied', 'local_aiconnect'));
     }
@@ -182,7 +196,8 @@ $form = static function (string $do, string $label, string $class) use ($pageurl
     $html = html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()])
         . html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'do', 'value' => $do])
         . html_writer::tag('button', s($label), ['type' => 'submit', 'class' => 'btn ' . $class, 'name' => 'grant_' . $do]);
-    return html_writer::tag('form', $html, ['method' => 'post', 'action' => $pageurl->out(false), 'class' => 'd-inline-block mr-2 me-2']);
+    return html_writer::tag('form', $html, ['method' => 'post', 'action' => $pageurl->out(false),
+        'class' => 'd-inline-block mr-2 me-2']);
 };
 echo $form('allow', get_string('grantreq_allow', 'local_aiconnect'), 'btn-primary');
 echo $form('deny', get_string('grantreq_deny', 'local_aiconnect'), 'btn-secondary');

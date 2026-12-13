@@ -24,8 +24,6 @@
 
 namespace local_aiconnect\module;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Resolves the Pro edition from a verified license key.
  *
@@ -61,15 +59,15 @@ class license_client {
      * grants by itself (2.2.15): see {@see in_grace()}.
      *
      * @param array|null $data Decoded validation response or cache.
-     * @param string $expected_slug Slug this plugin expects on the response.
+     * @param string $expectedslug Slug this plugin expects on the response.
      * @return bool Whether Pro is granted for the expected slug.
      */
-    private static function grants(?array $data, string $expected_slug): bool {
+    private static function grants(?array $data, string $expectedslug): bool {
         if ($data === null) {
             return false;
         }
         return in_array($data['status'] ?? '', self::VALID, true)
-            && ($data['plugin_slug'] ?? '') === $expected_slug;
+            && ($data['plugin_slug'] ?? '') === $expectedslug;
     }
 
     /**
@@ -89,12 +87,12 @@ class license_client {
      * key, or a key that was never validated, gets nothing.
      *
      * @param array $verdict Cached verdict (already bound to the current key).
-     * @param string $expected_slug Slug this plugin expects.
+     * @param string $expectedslug Slug this plugin expects.
      * @return bool
      */
-    private static function in_grace(array $verdict, string $expected_slug): bool {
+    private static function in_grace(array $verdict, string $expectedslug): bool {
         $at = (int)($verdict['last_valid_at'] ?? 0);
-        if ($at <= 0 || ($verdict['last_valid_slug'] ?? '') !== $expected_slug) {
+        if ($at <= 0 || ($verdict['last_valid_slug'] ?? '') !== $expectedslug) {
             return false;
         }
         return (time() - $at) <= self::grace_seconds();
@@ -104,11 +102,11 @@ class license_client {
      * Whether the given Pro plugin has a valid license.
      *
      * @param string $component Moodle component name (e.g. 'local_aiconnectteacher').
-     * @param string $expected_slug Servio slug this plugin expects (e.g. 'moodle-teacher-ai-connect').
+     * @param string $expectedslug Servio slug this plugin expects (e.g. 'moodle-teacher-ai-connect').
      * @return bool True when a valid licence exists, or the server is unreachable and this key was
      *              validated for this product within the grace window.
      */
-    public static function is_valid_for(string $component, string $expected_slug): bool {
+    public static function is_valid_for(string $component, string $expectedslug): bool {
         $key = trim((string)(getenv('AICONNECT_LICENSE_KEY')
             ?: get_config($component, 'license_key')));
         if ($key === '') {
@@ -126,10 +124,10 @@ class license_client {
             $age = time() - (int)$cached['checked_at'];
             if (($cached['status'] ?? '') === self::UNREACHABLE) {
                 if ($age < self::RETRY_AFTER_FAILURE) {
-                    return self::in_grace($cached, $expected_slug);
+                    return self::in_grace($cached, $expectedslug);
                 }
             } else if ($age < self::CACHE_TTL) {
-                return self::grants($cached, $expected_slug);
+                return self::grants($cached, $expectedslug);
             }
         }
 
@@ -143,20 +141,20 @@ class license_client {
                 'last_valid_slug' => $cached['last_valid_slug'] ?? null,
             ];
             self::write_cache($component, $verdict);
-            return self::in_grace($verdict, $expected_slug);
+            return self::in_grace($verdict, $expectedslug);
         }
 
         $resp['key_hash'] = $keyhash;
-        if (self::grants($resp, $expected_slug)) {
+        if (self::grants($resp, $expectedslug)) {
             $resp['last_valid_at'] = time();
-            $resp['last_valid_slug'] = $expected_slug;
+            $resp['last_valid_slug'] = $expectedslug;
         } else {
             // A definitive "no" (invalid, expired, other product) ends any grace.
             $resp['last_valid_at'] = null;
             $resp['last_valid_slug'] = null;
         }
         self::write_cache($component, $resp);
-        return self::grants($resp, $expected_slug);
+        return self::grants($resp, $expectedslug);
     }
 
     /**
@@ -170,6 +168,8 @@ class license_client {
     }
 
     /**
+     * Read the cached licence verdict of a component.
+     *
      * @param string $component Moodle component the cache belongs to.
      * @return array|null Decoded cache or null when absent.
      */
@@ -183,6 +183,8 @@ class license_client {
     }
 
     /**
+     * Store a licence verdict for a component, stamped with the check time.
+     *
      * @param string $component Moodle component to scope the cache to.
      * @param array $status Status payload to persist.
      */
@@ -192,10 +194,20 @@ class license_client {
     }
 
     /**
+     * Ask the licence server about a key.
+     *
+     * Sends only the licence key, the site's host name and the plugin version - no user data
+     * (declared in the Privacy API as an external location). The request goes through Moodle's
+     * own curl class, so the site's proxy settings and curl security rules (blocked hosts and
+     * ports) apply; it has short timeouts, follows no redirects and accepts at most 64 KB.
+     *
      * @param string $key License key.
      * @return array|null Decoded server response, or null on any failure.
      */
     private static function call_server(string $key): ?array {
+        global $CFG;
+        require_once($CFG->libdir . '/filelib.php');
+
         $url = getenv('AICONNECT_LICENSE_URL') ?: self::API_URL;
         $payload = json_encode([
             'license_key'   => $key,
@@ -203,21 +215,18 @@ class license_client {
             'addon_version' => get_config('local_aiconnect', 'version') ?: '1.0.0',
         ]);
 
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $payload,
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
-            CURLOPT_TIMEOUT        => 10,
-            CURLOPT_SSL_VERIFYPEER => true,
+        $curl = new \curl();
+        $curl->setHeader(['Content-Type: application/json', 'Accept: application/json']);
+        $result = $curl->post($url, $payload, [
+            'CURLOPT_TIMEOUT'        => 10,
+            'CURLOPT_CONNECTTIMEOUT' => 5,
+            'CURLOPT_FOLLOWLOCATION' => false,
+            'CURLOPT_MAXREDIRS'      => 0,
+            'CURLOPT_MAXFILESIZE'    => 65536,
         ]);
-        $result = curl_exec($ch);
-        $errno  = curl_errno($ch);
-        $code   = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        $code = (int) ($curl->get_info()['http_code'] ?? 0);
 
-        if ($errno !== 0 || $code < 200 || $code >= 300 || !is_string($result) || $result === '') {
+        if ($curl->get_errno() || $code < 200 || $code >= 300 || !is_string($result) || $result === '') {
             return null;
         }
         $decoded = json_decode($result, true);
@@ -225,6 +234,8 @@ class license_client {
     }
 
     /**
+     * Host name of this site, as sent to the licence server.
+     *
      * @return string Lowercased host of the site URL.
      */
     private static function current_domain(): string {

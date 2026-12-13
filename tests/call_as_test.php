@@ -29,74 +29,14 @@ use local_aiconnect\module\module_registry;
 
 defined('MOODLE_INTERNAL') || die();
 
-/**
- * Fixture module: "callas.whoami" reports the acting user, "callas.boom" throws half-way.
- */
-final class callas_module_fixture extends module_base {
-
-    /** @var string Module namespace. */
-    protected string $module_name = 'callas';
-
-    /**
-     * Register the two read tools.
-     */
-    protected function register_tools(): void {
-        $schema = ['type' => 'object', 'properties' => []];
-        $this->register_tool('whoami', ['description' => 'Acting user', 'input_schema' => $schema,
-            'required_scope' => 'read']);
-        $this->register_tool('boom', ['description' => 'Throws', 'input_schema' => $schema,
-            'required_scope' => 'read']);
-    }
-
-    /**
-     * "boom" throws past module_base's own error handling (as a fatal Error / a bug in the
-     * dispatcher would), so the exception really leaves call_as() half-way.
-     *
-     * @param string $toolname Short tool name.
-     * @param array  $params   Request body.
-     * @param array  $context  Request context.
-     * @return array Tool result.
-     */
-    public function execute_tool(string $toolname, array $params, array $context = []): array {
-        if ($toolname === 'boom') {
-            return $this->execute_boom($params, $context);
-        }
-        return parent::execute_tool($toolname, $params, $context);
-    }
-
-    /**
-     * Report the acting user.
-     *
-     * @param array $params  Request body.
-     * @param array $context Request context.
-     * @return array The global $USER id and the context user id.
-     */
-    protected function execute_whoami(array $params, array $context = []): array {
-        global $USER;
-        if (!empty($params['fail'])) {
-            throw new \moodle_exception('generalexceptionmessage', 'error', '', 'caught by module_base');
-        }
-        return ['userid' => (int) $USER->id, 'contextuserid' => (int) ($context['userid'] ?? 0)];
-    }
-
-    /**
-     * Throw while running as the other user.
-     *
-     * @param array $params  Request body.
-     * @param array $context Request context.
-     * @return array Never returns.
-     */
-    protected function execute_boom(array $params, array $context = []): array {
-        global $USER;
-        throw new \moodle_exception('generalexceptionmessage', 'error', '', 'boom as ' . (int) $USER->id);
-    }
-}
+require_once(__DIR__ . '/fixtures/callas_module_fixture.php');
 
 /**
+ * Unit tests for call as.
+ *
  * @covers \local_aiconnect\module\module_registry::call_as
  */
 final class call_as_test extends \advanced_testcase {
-
     /**
      * Register the fixture module for every test.
      */
@@ -105,8 +45,13 @@ final class call_as_test extends \advanced_testcase {
         $this->resetAfterTest();
         // Signed-in users may use AI Connect on this site (local/aiconnect:use is not granted by default).
         global $CFG;
-        assign_capability('local/aiconnect:use', CAP_ALLOW, (int) $CFG->defaultuserroleid,
-            \context_system::instance()->id, true);
+        assign_capability(
+            'local/aiconnect:use',
+            CAP_ALLOW,
+            (int) $CFG->defaultuserroleid,
+            \context_system::instance()->id,
+            true
+        );
         accesslib_clear_all_caches_for_unit_testing();
         module_registry::reset_callbacks();
         module_registry::on_init(static function (module_registry $r): void {

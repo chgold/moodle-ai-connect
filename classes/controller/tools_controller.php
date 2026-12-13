@@ -26,8 +26,6 @@ namespace local_aiconnect\controller;
 
 use local_aiconnect\module\module_registry;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Thin façade in front of {@see module_registry}; kept for backwards
  * compatibility with existing endpoint code that constructs a
@@ -38,6 +36,8 @@ class tools_controller {
     private module_registry $registry;
 
     /**
+     * Create the controller.
+     *
      * @param module_registry|null $registry Override (test seam); built fresh when null.
      */
     public function __construct(?module_registry $registry = null) {

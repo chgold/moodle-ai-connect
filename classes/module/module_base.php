@@ -31,8 +31,6 @@ namespace local_aiconnect\module;
 
 use local_aiconnect\local\confirmation;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Base class for a self-contained group of WebMCP tools.
  */
@@ -43,8 +41,11 @@ abstract class module_base {
      */
     public const CONFIRMATION_FLOW = 'user-confirm-v1';
 
-    /** @var string Module namespace prefix (e.g. "moodle" → "moodle.getCourses"). */
-    protected string $module_name = '';
+    /**
+     * @var string Module namespace prefix (e.g. "moodle" → "moodle.getCourses"). Part of the extension
+     *             API: every add-on module sets it, so the name keeps its underscore.
+     */
+    protected string $module_name = ''; // phpcs:ignore moodle.NamingConventions.ValidVariableName.MemberNameUnderscore
 
     /** @var array<string, array> Registered tools keyed by short name. */
     protected array $tools = [];
@@ -149,6 +150,8 @@ abstract class module_base {
                     'message' => 'This tool requires a plugin that is not installed or enabled on this site.'];
         }
 
+        // Handlers are declared in lower case (execute_getcourses) as Moodle's coding style asks;
+        // PHP method names are case-insensitive, so the tool name keeps its camelCase.
         $method = 'execute_' . $toolname;
         if (!method_exists($this, $method)) {
             return ['error' => 'tool_not_implemented',
@@ -323,6 +326,8 @@ abstract class module_base {
     }
 
     /**
+     * Namespace prefix of this module's tools.
+     *
      * @return string Module namespace prefix.
      */
     public function get_module_name(): string {

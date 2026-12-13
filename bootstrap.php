@@ -22,11 +22,23 @@
  *  2. Symlinked from a development checkout — `__DIR__` then points outside
  *     the Moodle tree, so we fall back to `$_SERVER['DOCUMENT_ROOT']`.
  *
+ * This file only loads config.php; it deliberately does not call require_login().
+ * Each entry point decides how the caller is authenticated:
+ *  - user pages (mytokens.php, aiactions.php, grants.php, admin/*, ...) call
+ *    require_login() / require_capability() themselves;
+ *  - the API endpoints (tools.php, v1/index.php, confirmations.php, grants.php)
+ *    authenticate the OAuth Bearer token in auth_middleware, not a browser session;
+ *  - oauth.php checks the session only where a user decides (authorize, deny,
+ *    generate_token); token and revoke are authenticated by the OAuth request;
+ *  - manifest.php and info.php are public by design (discovery).
+ *
  * @package    local_aiconnect
  * @copyright  2026 Goldt <https://github.com/chgold>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:disable moodle.Files.MoodleInternal.MoodleInternalGlobalState,moodle.Files.RequireLogin.Missing
+// This file is the config.php loader; login checks belong to each entry point (see above).
 $localconfig = dirname(__DIR__, 2) . '/config.php';
 if (is_file($localconfig)) {
     require_once($localconfig);

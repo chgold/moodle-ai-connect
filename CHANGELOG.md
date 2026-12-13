@@ -5,6 +5,36 @@ All notable changes to `local_aiconnect` are documented here. Format follows
 semantic versioning.
 
 
+## [2.3.2] — 2026-12-13 (not released yet)
+
+Preparation for the Moodle Marketplace review (no new tools, no schema change).
+
+### Changed
+- Display name is now **AI Connect for Moodle** (plugin name, page titles, README). The component stays `local_aiconnect`.
+- The consent screen of the OAuth authorize step is a normal Moodle page in the site theme; the AI app is shown by its
+  real name ("Claude", "ChatGPT", ...). The approve form is unchanged (same fields, `sesskey`).
+- **Deny** on the consent screen now shows an "Access denied" page (was a JSON error). It issues nothing and never
+  redirects, also not to the client's redirect address.
+- `info.php` rebuilt with Moodle's output API and language strings: no hard-coded English, the tool list comes from the
+  site's own registry (it showed stale tool names), the documentation link points to
+  https://plugins.goldnat.ai/moodle/guide (the old link answered 404). The token page uses language strings too.
+- Licence check of paid add-ons goes through Moodle's `\curl` class (proxy and curl security settings apply; 10 s timeout,
+  5 s connect timeout, no redirects, 64 KB cap) instead of raw `curl_init`.
+- `$plugin->supported = [404, 404]`: the branches this release was tested on.
+
+### Added
+- Privacy API: the AI assistant the user connects and the licence server are declared as external locations.
+- `.github/workflows/moodle-plugin-ci.yml` (code checks, PHPUnit and Behat on PostgreSQL and MariaDB, Moodle 4.4 / 4.5 / 5.0).
+- `.gitattributes`: developer files (`lang/he`, `cli/`, `bin/`, `docs/`, `dist/`, test scripts) stay out of archives.
+
+### Fixed
+- Moodle coding style (moodle-cs): 0 errors and 0 warnings (was 277 errors / 129 warnings in the release files).
+  Tool handlers are declared in lower case (`execute_getcourses`); tool names are unchanged. The extension property
+  `$module_name` keeps its name because every add-on sets it.
+- GPL header and `@copyright` in `db/access.php` and `mytokens/generate.php`.
+- README: release, tool count (40), capabilities, compatibility, endpoints.
+- `bootstrap.php` explains why it does not call `require_login()` (each entry point does its own check).
+
 ## [2.3.1] — 2026-12-09
 
 ### Fixed

@@ -27,6 +27,8 @@ namespace local_aiconnect;
 use local_aiconnect\local\connect_access;
 
 /**
+ * Unit tests for connect access.
+ *
  * @covers \local_aiconnect\local\connect_access
  */
 final class connect_access_test extends \advanced_testcase {

@@ -600,7 +600,10 @@ class confirmation {
         }
         $secret = (string) ($context['confirm_secret'] ?? '');
         $stored = (string) ($action->confirmsecret ?? '');
-        if (!grant_policy::looks_like($secret, 'csec_') || $stored === '' || !hash_equals($stored, grant_policy::hash_secret($secret))) {
+        if (
+            !grant_policy::looks_like($secret, 'csec_') || $stored === ''
+            || !hash_equals($stored, grant_policy::hash_secret($secret))
+        ) {
             self::log('secret_mismatch', $confid, $userid, $full, $clientid);
             return self::error(
                 'confirmation_secret_invalid',
@@ -635,7 +638,12 @@ class confirmation {
         if (!self::claim($confid, $userid, 'executing', $stored)) {
             // Somebody decided it a moment ago (page click / a parallel re-send): never run twice.
             self::log('secret_replay', $confid, $userid, $full, $clientid);
-            return self::error('confirmation_secret_used', 409, 'This request was already decided. GET status_url for the result.', $ref);
+            return self::error(
+                'confirmation_secret_used',
+                409,
+                'This request was already decided. GET status_url for the result.',
+                $ref
+            );
         }
         self::log('confirmed_inline', $confid, $userid, $full, $clientid, ['runtime' => $runtime]);
         $action = self::get_action($confid);
@@ -650,7 +658,7 @@ class confirmation {
             'decided'         => 'inline',
             'summary'         => (string) $action->summary,
         ];
-        // "Approve and remember": a grant bound to a NEW grant token, handed back in a response header only.
+        // The "Approve and remember" option: a grant bound to a NEW grant token, handed back in a response header only.
         $remember = grant_policy::parse_remember((string) ($context['remember'] ?? ''));
         if ($remember !== null) {
             $made = !$run['failed']
@@ -681,7 +689,8 @@ class confirmation {
             $msg = isset($result['message']) ? (string) $result['message'] : 'The approved action failed.';
             return [
                 'error'        => (string) ($result['error'] ?? 'execution_failed'),
-                'statusCode'   => (isset($result['statusCode']) && (int) $result['statusCode'] >= 400) ? (int) $result['statusCode'] : 400,
+                'statusCode'   => (isset($result['statusCode']) && (int) $result['statusCode'] >= 400)
+                    ? (int) $result['statusCode'] : 400,
                 'message'      => 'The user approved this action and it ran once, but it FAILED: ' . $msg,
                 'confirmation' => $meta,
             ];
@@ -926,7 +935,13 @@ class confirmation {
             'resultjson'   => json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'timeexecuted' => time(),
         ]);
-        self::log($failed ? 'execution_failed' : 'executed', $action->confid, (int) $action->userid, $action->tool, $action->clientid);
+        self::log(
+            $failed ? 'execution_failed' : 'executed',
+            $action->confid,
+            (int) $action->userid,
+            $action->tool,
+            $action->clientid
+        );
         $action = self::get_action((string) $action->confid);
         \local_aiconnect\event\ai_action_confirmed::create_from_action($action)->trigger();
         return ['action' => $action, 'result' => $result, 'failed' => $failed];
@@ -947,7 +962,12 @@ class confirmation {
      * @param module_registry|null $registry  Test seam.
      * @return int Requests approved.
      */
-    public static function apply_grant_to_waiting(int $userid, int $grantid, string $excludeid, ?module_registry $registry = null): int {
+    public static function apply_grant_to_waiting(
+        int $userid,
+        int $grantid,
+        string $excludeid,
+        ?module_registry $registry = null
+    ): int {
         global $USER;
         $grant = grant_manager::load($grantid, $userid);
         if (!$grant || !empty($grant->revoked) || !grant_policy::user_may_grant($userid) || (int) ($USER->id ?? 0) !== $userid) {

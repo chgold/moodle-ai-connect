@@ -42,6 +42,8 @@
 
 define('CLI_SCRIPT', true);
 
+// The Moodle root comes from the command line, so config.php can only be included after parsing it.
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState
 $opts = [];
 foreach (array_slice($argv, 1) as $arg) {
     if (preg_match('/^--(root|base)=(.+)$/', $arg, $m)) {
@@ -161,8 +163,20 @@ $pace = static function (): void {
  * $o: sign, key, kid, ts, nonce, runtime, sign_body, sign_host, sign_path, sign_auth, method, headers, host, reuse (array).
  */
 $last = [];
-$send = static function (string $tok, string $path, string $body, array $o = []) use ($base, $sitehost, $folder, $secretkey,
-        $kid, $b64, &$last): array {
+$send = static function (
+    string $tok,
+    string $path,
+    string $body,
+    array $o = []
+) use (
+    $base,
+    $sitehost,
+    $folder,
+    $secretkey,
+    $kid,
+    $b64,
+    &$last
+): array {
     $method = $o['method'] ?? 'POST';
     $auth = $tok !== '' ? 'Bearer ' . $tok : '';
     $headers = ['Content-Type' => 'application/json'] + ($o['headers'] ?? []);
@@ -265,7 +279,6 @@ $sesskey = static fn(string $html): string => preg_match('/name="sesskey" value=
 echo "AI Connect for Moodle — confirmation v2 regression against {$base} (tag {$tag})\n";
 $rc = 0;
 try {
-
     $mgr = $mkuser('mgr', 'Asia/Jerusalem');      // Manager: may give standing grants.
     role_assign($managerrole, $mgr['id'], $syscontext->id);
     $plain = $mkuser('plain');                     // No standinggrant (a student / teacher).
@@ -284,68 +297,139 @@ try {
     $tother = $token($other['id']);
     $tlim = $token($lim['id']);
 
-    // ===================================================================== Manifest
+    // Section: Manifest.
     echo "Manifest\n";
     $m = json_decode((string) file_get_contents($base . '/local/aiconnect/manifest.php'), true);
     $c = $m['confirmation'] ?? [];
-    $check('manifest', ($c['version'] ?? 0) === 2 && ($c['flow'] ?? '') === 'user-confirm-v1', 'confirmation.version = 2, flow user-confirm-v1');
+    $check(
+        'manifest',
+        ($c['version'] ?? 0) === 2 && ($c['flow'] ?? '') === 'user-confirm-v1',
+        'confirmation.version = 2, flow user-confirm-v1'
+    );
     $check('manifest', ($c['inline']['secret_header'] ?? '') === 'X-Servio-Confirm-Secret'
         && ($c['inline']['remember_header'] ?? '') === 'X-Servio-Remember', 'inline block (header names) as on XF / WP / Drupal');
-    $check('manifest', ($c['runtime_signature']['version'] ?? '') === 'servio-runtime-v1' && ($c['runtime_signature']['runtimes'] ?? []) === ['goldnat']
-        && ($c['runtime_signature']['max_skew_seconds'] ?? 0) === 300 && ($c['runtime_signature']['nonce_ttl_seconds'] ?? 0) === 600,
-        'runtime_signature: servio-runtime-v1, runtimes [goldnat], 300 s, 600 s', $c['runtime_signature'] ?? null);
-    $check('manifest', ($c['grants']['financial_scopes'] ?? []) === ['tool'] && in_array('category:destructive', $c['grants']['scopes'] ?? [], true)
+    $check(
+        'manifest',
+        ($c['runtime_signature']['version'] ?? '') === 'servio-runtime-v1'
+        && ($c['runtime_signature']['runtimes'] ?? []) === ['goldnat']
+        && ($c['runtime_signature']['max_skew_seconds'] ?? 0) === 300
+        && ($c['runtime_signature']['nonce_ttl_seconds'] ?? 0) === 600,
+        'runtime_signature: servio-runtime-v1, runtimes [goldnat], 300 s, 600 s',
+        $c['runtime_signature'] ?? null
+    );
+    $check(
+        'manifest',
+        ($c['grants']['financial_scopes'] ?? []) === ['tool']
+        && in_array('category:destructive', $c['grants']['scopes'] ?? [], true)
         && in_array('permanent', $c['grants']['durations'] ?? [], true) && strpos($c['grants']['request_url'] ?? '', '?') !== false,
-        'grants: scopes, financial per tool, durations, request_url takes "&" parameters');
-    $check('manifest', in_array($toolf, $c['tools'] ?? [], true) && ($m['auth']['registered_clients']['goldnat'] ?? '') === 'goldnat (goldnat.ai)',
-        'test tools are gated; client goldnat registered');
-    $check('manifest', strpos(json_encode($m), 'csec_') === false && strpos(json_encode($m), 'sgr_') === false, 'no secret in the manifest');
+        'grants: scopes, financial per tool, durations, request_url takes "&" parameters'
+    );
+    $check(
+        'manifest',
+        in_array($toolf, $c['tools'] ?? [], true) && ($m['auth']['registered_clients']['goldnat'] ?? '') === 'goldnat (goldnat.ai)',
+        'test tools are gated; client goldnat registered'
+    );
+    $check(
+        'manifest',
+        strpos(json_encode($m), 'csec_') === false && strpos(json_encode($m), 'sgr_') === false,
+        'no secret in the manifest'
+    );
 
-    // ===================================================================== Signature
+    // Section: Signature.
     echo "Signature\n";
     $r = $call($tmgr, $toold, $args());
-    $check('signature', $r['code'] === 202 && $secretof($r) === '' && empty($r['json']['inline_approval']),
-        'unsigned call: 202, no confirm secret, link flow', [$r['code'], $r['h']]);
-    $check('signature', strpos((string) $r['json']['confirm_url'], '/local/aiconnect/aiactions.php?id=conf_') !== false, 'unsigned call keeps confirm_url');
+    $check(
+        'signature',
+        $r['code'] === 202 && $secretof($r) === '' && empty($r['json']['inline_approval']),
+        'unsigned call: 202, no confirm secret, link flow',
+        [$r['code'], $r['h']]
+    );
+    $check(
+        'signature',
+        strpos((string) $r['json']['confirm_url'], '/local/aiconnect/aiactions.php?id=conf_') !== false,
+        'unsigned call keeps confirm_url'
+    );
     $r = $call($tmgr, $toold, $args(), ['sign' => true]);
-    $check('signature', $r['code'] === 202 && preg_match('/^csec_[A-Za-z0-9_-]{43}$/', $secretof($r))
+    $check(
+        'signature',
+        $r['code'] === 202 && preg_match('/^csec_[A-Za-z0-9_-]{43}$/', $secretof($r))
         && ($r['json']['inline_approval'] ?? false) === true && $hdr($r, 'Cache-Control') === 'no-store',
-        'signed call: 202 + X-Servio-Confirm-Secret + inline_approval + no-store', $r['h']);
+        'signed call: 202 + X-Servio-Confirm-Secret + inline_approval + no-store',
+        $r['h']
+    );
     $check('signature', strpos($r['text'], $secretof($r) ?: 'x-none') === false, 'the secret is not in the JSON body');
-    $check('signature', (string) $row($cidof($r))->runtime === 'goldnat' && strlen((string) $row($cidof($r))->confirmsecret) === 64
-        && strpos((string) $row($cidof($r))->confirmsecret, 'csec_') === false, 'only an HMAC of the secret is stored; runtime recorded');
+    $check(
+        'signature',
+        (string) $row($cidof($r))->runtime === 'goldnat' && strlen((string) $row($cidof($r))->confirmsecret) === 64
+        && strpos((string) $row($cidof($r))->confirmsecret, 'csec_') === false,
+        'only an HMAC of the secret is stored; runtime recorded'
+    );
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'path' => '/local/aiconnect/tools.php?tool=' . $toold]);
-    $check('signature', $r['code'] === 202 && $secretof($r) !== '', 'signed call to tools.php?tool=… (query string signed) is trusted');
+    $check(
+        'signature',
+        $r['code'] === 202 && $secretof($r) !== '',
+        'signed call to tools.php?tool=… (query string signed) is trusted'
+    );
     $before = $refusalid();
     $pace();
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'sign_body' => '{"thingid":1}']);
-    $check('signature', $r['code'] === 202 && $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'bad_signature',
-        'tampered body: not trusted, refusal logged (bad_signature)');
+    $check(
+        'signature',
+        $r['code'] === 202 && $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'bad_signature',
+        'tampered body: not trusted, refusal logged (bad_signature)'
+    );
     $pace();
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'sign_auth' => 'Bearer someone-else']);
-    $check('signature', $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'bad_signature', 'tampered Authorization: not trusted');
+    $check(
+        'signature',
+        $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'bad_signature',
+        'tampered Authorization: not trusted'
+    );
     $pace();
     $a1 = $args();
     $r = $call($tmgr, $toold, $a1, ['sign' => true]);
     $replay = $last;
     $r2 = $call($tmgr, $toold, $a1, ['reuse' => $replay]);
-    $check('signature', $secretof($r) !== '' && $secretof($r2) === '' && ($lastrefusal()['reason'] ?? '') === 'replay',
-        'replay of the same signed request (same nonce): not trusted (replay)');
+    $check(
+        'signature',
+        $secretof($r) !== '' && $secretof($r2) === '' && ($lastrefusal()['reason'] ?? '') === 'replay',
+        'replay of the same signed request (same nonce): not trusted (replay)'
+    );
     $pace();
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'ts' => time() - 400]);
-    $check('signature', $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'stale', 'timestamp 400 s old: not trusted (stale)');
+    $check(
+        'signature',
+        $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'stale',
+        'timestamp 400 s old: not trusted (stale)'
+    );
     $pace();
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'ts' => time() + 400]);
-    $check('signature', $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'stale', 'timestamp 400 s in the future: not trusted');
+    $check(
+        'signature',
+        $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'stale',
+        'timestamp 400 s in the future: not trusted'
+    );
     $pace();
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'kid' => 'test-0000000000000000']);
-    $check('signature', $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'unknown_kid', 'unknown key id: not trusted (unknown_kid)');
+    $check(
+        'signature',
+        $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'unknown_kid',
+        'unknown key id: not trusted (unknown_kid)'
+    );
     $pace();
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'key' => $secretkey2]);
-    $check('signature', $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'bad_signature', 'signed with another (unpublished) key: not trusted');
+    $check(
+        'signature',
+        $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'bad_signature',
+        'signed with another (unpublished) key: not trusted'
+    );
     $pace();
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'runtime' => 'otherapp']);
-    $check('signature', $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'unknown_runtime', 'another runtime name: not trusted');
+    $check(
+        'signature',
+        $secretof($r) === '' && ($lastrefusal()['reason'] ?? '') === 'unknown_runtime',
+        'another runtime name: not trusted'
+    );
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'sign_host' => 'evil.example']);
     $check('signature', $secretof($r) === '', 'signed for another host: not trusted');
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'sign_path' => $folder . '/local/aiconnect/v1/tools/aicv2.purgeThing']);
@@ -363,57 +447,123 @@ try {
     $set(['trusted_runtimes' => '']);
     $r = $call($tmgr, $toold, $args(), ['sign' => true]);
     $m2 = json_decode((string) file_get_contents($base . '/local/aiconnect/manifest.php'), true);
-    $check('signature', $secretof($r) === '' && ($m2['confirmation']['runtime_signature']['runtimes'] ?? null) === [],
-        'site trusts no app (setting empty): signed call is a generic call; manifest runtimes []');
+    $check(
+        'signature',
+        $secretof($r) === '' && ($m2['confirmation']['runtime_signature']['runtimes'] ?? null) === [],
+        'site trusts no app (setting empty): signed call is a generic call; manifest runtimes []'
+    );
     $set(['trusted_runtimes' => 'goldnat']);
-    $r = $send($tmgr, '/local/aiconnect/confirmations.php?id=' . $cidof($call($tmgr, $toold, $args())), '', ['method' => 'GET', 'sign' => true]);
-    $check('signature', $r['code'] === 200 && ($r['json']['data']['status'] ?? '') === 'pending', 'signed status check (GET, empty body) works');
+    $r = $send(
+        $tmgr,
+        '/local/aiconnect/confirmations.php?id=' . $cidof($call($tmgr, $toold, $args())),
+        '',
+        ['method' => 'GET', 'sign' => true]
+    );
+    $check(
+        'signature',
+        $r['code'] === 200 && ($r['json']['data']['status'] ?? '') === 'pending',
+        'signed status check (GET, empty body) works'
+    );
 
-    // ===================================================================== Inline
+    // Section: Inline.
     echo "Inline approval\n";
     $a = $args();
     $r = $call($tmgr, $toold, $a, ['sign' => true]);
     $cid = $cidof($r);
     $sec = $secretof($r);
     $n0 = $runs($toold);
-    $r = $call($tplain, $toold, $a + ['confirmation_id' => $cid], ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $sec]]);
+    $r = $call(
+        $tplain,
+        $toold,
+        $a + ['confirmation_id' => $cid],
+        ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $sec]]
+    );
     $check('inline', $r['code'] === 404 && $runs($toold) === $n0, 'another user with the secret: 404, nothing ran', $r['json']);
-    $r = $call($tmgr, $toold, ['thingid' => 1] + ['confirmation_id' => $cid], ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $sec]]);
-    $check('inline', $r['code'] === 409 && $err($r) === 'confirmation_mismatch' && $runs($toold) === $n0, 'other arguments: 409 mismatch');
-    $r = $call($tmgr2, $toold, $a + ['confirmation_id' => $cid], ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $sec]]);
+    $r = $call(
+        $tmgr,
+        $toold,
+        ['thingid' => 1] + ['confirmation_id' => $cid],
+        ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $sec]]
+    );
+    $check(
+        'inline',
+        $r['code'] === 409 && $err($r) === 'confirmation_mismatch' && $runs($toold) === $n0,
+        'other arguments: 409 mismatch'
+    );
+    $r = $call(
+        $tmgr2,
+        $toold,
+        $a + ['confirmation_id' => $cid],
+        ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $sec]]
+    );
     $check('inline', $r['code'] === 409 && $runs($toold) === $n0, 'same user, another connection: 409 mismatch');
     $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['headers' => ['X-Servio-Confirm-Secret' => $sec]]);
-    $check('inline', $r['code'] === 403 && $err($r) === 'confirmation_secret_not_allowed' && $runs($toold) === $n0,
-        'unsigned call with the secret: 403 confirmation_secret_not_allowed');
+    $check(
+        'inline',
+        $r['code'] === 403 && $err($r) === 'confirmation_secret_not_allowed' && $runs($toold) === $n0,
+        'unsigned call with the secret: 403 confirmation_secret_not_allowed'
+    );
     $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['sign' => true,
         'headers' => ['X-Servio-Confirm-Secret' => 'csec_' . str_repeat('A', 43)]]);
-    $check('inline', $r['code'] === 403 && $err($r) === 'confirmation_secret_invalid' && $runs($toold) === $n0, 'wrong secret: 403 invalid');
+    $check(
+        'inline',
+        $r['code'] === 403 && $err($r) === 'confirmation_secret_invalid' && $runs($toold) === $n0,
+        'wrong secret: 403 invalid'
+    );
     $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['sign' => true,
         'headers' => ['X-Servio-Confirm-Secret' => $sec, 'X-Servio-Confirm-Decision' => 'maybe']]);
-    $check('inline', $r['code'] === 400 && $runs($toold) === $n0 && $row($cid)->status === 'pending', 'unknown decision value: 400, nothing happens');
+    $check(
+        'inline',
+        $r['code'] === 400 && $runs($toold) === $n0 && $row($cid)->status === 'pending',
+        'unknown decision value: 400, nothing happens'
+    );
     $r = $call($tmgr, $toold, $a + ['confirm' => true, 'confirm_secret' => $sec], ['sign' => true]);
-    $check('inline', $r['code'] === 202 && $runs($toold) === $n0, 'confirm / confirm_secret as tool arguments are ignored (202 again)');
+    $check(
+        'inline',
+        $r['code'] === 202 && $runs($toold) === $n0,
+        'confirm / confirm_secret as tool arguments are ignored (202 again)'
+    );
     $newsec = $secretof($r);
-    $check('inline', $newsec !== '' && $newsec !== $sec && $cidof($r) === $cid, 'every new 202 for the request rotates the secret (same confirmation_id)');
+    $check(
+        'inline',
+        $newsec !== '' && $newsec !== $sec && $cidof($r) === $cid,
+        'every new 202 for the request rotates the secret (same confirmation_id)'
+    );
     $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $sec]]);
     $check('inline', $r['code'] === 403 && $runs($toold) === $n0, 'the replaced (old) secret no longer works: 403');
-    $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $newsec,
-        'X-Servio-Confirm-Decision' => 'approve']]);
-    $check('inline', $r['code'] === 200 && $runs($toold) === $n0 + 1 && ($r['json']['data']['confirmation']['status'] ?? '') === 'executed'
+    $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['sign' => true,
+        'headers' => ['X-Servio-Confirm-Secret' => $newsec, 'X-Servio-Confirm-Decision' => 'approve']]);
+    $check('inline', $r['code'] === 200 && $runs($toold) === $n0 + 1
+        && ($r['json']['data']['confirmation']['status'] ?? '') === 'executed'
         && ($r['json']['data']['done'] ?? '') === 'deleteThing', 'approve: 200, the action ran exactly once', $r['json']);
-    $check('inline', $row($cid)->confirmsecret === '' && $row($cid)->status === 'executed' && $hdr($r, 'X-Servio-Grant') === '',
-        'the secret is erased; no grant without remember');
-    $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $newsec]]);
-    $check('inline', $r['code'] === 409 && $err($r) === 'confirmation_secret_used' && $runs($toold) === $n0 + 1
-        && strpos(json_encode($r['json']), 'status_url') !== false, 'the same secret again: 409 secret_used + status_url, never runs twice');
+    $check(
+        'inline',
+        $row($cid)->confirmsecret === '' && $row($cid)->status === 'executed' && $hdr($r, 'X-Servio-Grant') === '',
+        'the secret is erased; no grant without remember'
+    );
+    $r = $call(
+        $tmgr,
+        $toold,
+        $a + ['confirmation_id' => $cid],
+        ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $newsec]]
+    );
+    $check(
+        'inline',
+        $r['code'] === 409 && $err($r) === 'confirmation_secret_used' && $runs($toold) === $n0 + 1
+        && strpos(json_encode($r['json']), 'status_url') !== false,
+        'the same secret again: 409 secret_used + status_url, never runs twice'
+    );
     $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid]);
-    $check('inline', $r['code'] === 200 && $runs($toold) === $n0 + 1 && !empty($r['json']['data']['confirmation']['already_executed']),
-        'plain re-submission: stored result, not run again');
+    $check(
+        'inline',
+        $r['code'] === 200 && $runs($toold) === $n0 + 1 && !empty($r['json']['data']['confirmation']['already_executed']),
+        'plain re-submission: stored result, not run again'
+    );
     $a = $args();
     $r = $call($tmgr, $toold, $a, ['sign' => true]);
     $cid = $cidof($r);
-    $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $secretof($r),
-        'X-Servio-Confirm-Decision' => 'reject']]);
+    $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['sign' => true,
+        'headers' => ['X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Confirm-Decision' => 'reject']]);
     $check('inline', $r['code'] === 410 && $err($r) === 'confirmation_rejected' && $row($cid)->status === 'rejected'
         && $runs($toold) === $n0 + 1, 'decline: 410 confirmation_rejected, nothing ran');
     $r = $call($tmgr, $toold, $a, ['sign' => true]);
@@ -423,20 +573,37 @@ try {
     $r = $call($tmgr, $toold, $a);
     $cid = $cidof($r);
     $r = $call($tmgr, $toold, $a, ['sign' => true]);
-    $check('inline', $cidof($r) === $cid && $secretof($r) !== '' && ($r['json']['reused'] ?? false) === true,
-        'unsigned request re-sent signed: same request, now with a secret');
+    $check(
+        'inline',
+        $cidof($r) === $cid && $secretof($r) !== '' && ($r['json']['reused'] ?? false) === true,
+        'unsigned request re-sent signed: same request, now with a secret'
+    );
     // Expired.
-    $r2 = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $secretof($r)]]);
+    $r2 = $call(
+        $tmgr,
+        $toold,
+        $a + ['confirmation_id' => $cid],
+        ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $secretof($r)]]
+    );
     $check('inline', $r2['code'] === 200, 'approve (cleanup of the previous check)');
     $a = $args();
     $r = $call($tmgr, $toold, $a, ['sign' => true]);
     $cid = $cidof($r);
     $DB->set_field('local_aiconnect_pending', 'expiresat', time() - 5, ['confid' => $cid]);
     $nb = $runs($toold);
-    $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cid], ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $secretof($r)]]);
-    $check('inline', $r['code'] === 410 && $err($r) === 'confirmation_expired' && $runs($toold) === $nb, 'expired request: 410, nothing ran');
+    $r = $call(
+        $tmgr,
+        $toold,
+        $a + ['confirmation_id' => $cid],
+        ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $secretof($r)]]
+    );
+    $check(
+        'inline',
+        $r['code'] === 410 && $err($r) === 'confirmation_expired' && $runs($toold) === $nb,
+        'expired request: 410, nothing ran'
+    );
 
-    // ===================================================================== Grant token
+    // Section: Grant token.
     echo "Approve and remember (grant token)\n";
     $a = $args();
     $r = $call($tmgr, $toold, $a, ['sign' => true]);
@@ -445,30 +612,55 @@ try {
         'X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=tool; duration=1h']]);
     $gtok = $hdr($r, 'X-Servio-Grant');
     $g = $lastgrant($mgr['id']);
-    $check('grant', $r['code'] === 200 && preg_match('/^sgr_[A-Za-z0-9_-]{43}$/', $gtok) && $runs($toold) === $nb + 1,
-        'approve + remember: 200, ran once, grant token in X-Servio-Grant', $r['h']);
-    $check('grant', strpos($r['text'], $gtok) === false && ($r['json']['data']['confirmation']['grant']['scope'] ?? '') === 'tool',
-        'token not in the body; body carries grant metadata');
+    $check(
+        'grant',
+        $r['code'] === 200 && preg_match('/^sgr_[A-Za-z0-9_-]{43}$/', $gtok) && $runs($toold) === $nb + 1,
+        'approve + remember: 200, ran once, grant token in X-Servio-Grant',
+        $r['h']
+    );
+    $check(
+        'grant',
+        strpos($r['text'], $gtok) === false && ($r['json']['data']['confirmation']['grant']['scope'] ?? '') === 'tool',
+        'token not in the body; body carries grant metadata'
+    );
     $exp = strtotime($hdr($r, 'X-Servio-Grant-Expires'));
     $check('grant', abs($exp - (time() + 3600)) < 30, 'X-Servio-Grant-Expires = now + 1 h');
-    $check('grant', $g && $g->tool === $toold && $g->runtime === 'goldnat' && $g->grantedvia === 'inline_signed'
+    $check(
+        'grant',
+        $g && $g->tool === $toold && $g->runtime === 'goldnat' && $g->grantedvia === 'inline_signed'
         && $g->tokenhash === grant_policy::hash_secret($gtok) && strpos(json_encode($g), $gtok) === false,
-        'stored: tool, runtime goldnat, inline_signed, HMAC only');
+        'stored: tool, runtime goldnat, inline_signed, HMAC only'
+    );
     $nb = $runs($toold);
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $gtok]]);
-    $check('grant', $r['code'] === 200 && $runs($toold) === $nb + 1 && empty($r['json']['data']['confirmation']),
-        'remember then silent: the next signed call with the token runs without asking');
+    $check(
+        'grant',
+        $r['code'] === 200 && $runs($toold) === $nb + 1 && empty($r['json']['data']['confirmation']),
+        'remember then silent: the next signed call with the token runs without asking'
+    );
     $check('grant', (int) $DB->get_field('local_aiconnect_grant', 'usecount', ['id' => $g->id]) === 1, 'use counted on the grant');
     $r = $call($tmgr, $toold, $args(), ['headers' => ['X-Servio-Grant' => $gtok]]);
-    $check('grant', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'unsigned', 'grant token on an unsigned call: 202 + status unsigned');
+    $check(
+        'grant',
+        $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'unsigned',
+        'grant token on an unsigned call: 202 + status unsigned'
+    );
     $r = $call($tmgr, $toold, $args(), ['sign' => true]);
     $check('grant', $r['code'] === 202, 'a token-bound grant is used only with its token (signed call without it: 202)');
     $r = $call($tmgr, $toolp, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $gtok]]);
     $check('grant', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'not_covering', 'another tool: 202 + not_covering');
     $r = $call($tother, $toold, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $gtok]]);
-    $check('grant', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'other_client', 'another user\'s token: 202 + other_client');
+    $check(
+        'grant',
+        $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'other_client',
+        'another user\'s token: 202 + other_client'
+    );
     $r = $call($tmgr2, $toold, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $gtok]]);
-    $check('grant', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'other_client', 'same user, another connection: other_client');
+    $check(
+        'grant',
+        $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'other_client',
+        'same user, another connection: other_client'
+    );
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => 'sgr_' . str_repeat('x', 43)]]);
     $check('grant', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'invalid', 'an unknown token: invalid');
     $r = $call($tmgr, $toold, $args() + ['grant_token' => $gtok], ['sign' => true]);
@@ -479,7 +671,11 @@ try {
     $r = $call($tmgr, $toolp, $a + ['confirmation_id' => $cidof($r)], ['sign' => true, 'headers' => [
         'X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=tool; duration=conversation']]);
     $exp = strtotime($hdr($r, 'X-Servio-Grant-Expires'));
-    $check('grant', $hdr($r, 'X-Servio-Grant') !== '' && $exp <= time() + 86400 + 5 && $exp > time() + 86000, 'conversation: 24 h at most');
+    $check(
+        'grant',
+        $hdr($r, 'X-Servio-Grant') !== '' && $exp <= time() + 86400 + 5 && $exp > time() + 86000,
+        'conversation: 24 h at most'
+    );
     $convtok = $hdr($r, 'X-Servio-Grant');
     // Today, in the user's time zone (Asia/Jerusalem).
     $a = $args();
@@ -488,32 +684,46 @@ try {
         'X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=tool; duration=today']]);
     $end = new DateTime('now', new DateTimeZone('Asia/Jerusalem'));
     $end->setTime(23, 59, 59);
-    $check('grant', abs(strtotime($hdr($r, 'X-Servio-Grant-Expires')) - max(time() + 60, $end->getTimestamp())) < 5,
-        'today: 23:59:59 in the user\'s time zone');
+    $check(
+        'grant',
+        abs(strtotime($hdr($r, 'X-Servio-Grant-Expires')) - max(time() + 60, $end->getTimestamp())) < 5,
+        'today: 23:59:59 in the user\'s time zone'
+    );
 
-    // ===================================================================== Category vs financial
+    // Section: Category vs financial.
     echo "Category grant and financial tools\n";
     $a = $args();
     $r = $call($tmgr, $toolf, $a, ['sign' => true]);
     $nb = $runs($toolf);
     $r = $call($tmgr, $toolf, $a + ['confirmation_id' => $cidof($r)], ['sign' => true, 'headers' => [
         'X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=category:destructive; duration=1h']]);
-    $check('financial', $r['code'] === 200 && $runs($toolf) === $nb + 1 && $hdr($r, 'X-Servio-Grant') === ''
+    $check(
+        'financial',
+        $r['code'] === 200 && $runs($toolf) === $nb + 1 && $hdr($r, 'X-Servio-Grant') === ''
         && $hdr($r, 'X-Servio-Grant-Status') === 'refused:financial_per_tool_only',
-        'financial tool + remember all destructive: runs once, nothing remembered (refused:financial_per_tool_only)', $r['h']);
+        'financial tool + remember all destructive: runs once, nothing remembered (refused:financial_per_tool_only)',
+        $r['h']
+    );
     $a = $args();
     $r = $call($tmgr, $toold, $a, ['sign' => true]);
     $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cidof($r)], ['sign' => true, 'headers' => [
         'X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=category; duration=1h']]);
     $cattok = $hdr($r, 'X-Servio-Grant');
-    $check('category', $cattok !== '' && $lastgrant($mgr['id'])->tool === 'category:destructive', 'remember for all destructive tools: category grant');
+    $check(
+        'category',
+        $cattok !== '' && $lastgrant($mgr['id'])->tool === 'category:destructive',
+        'remember for all destructive tools: category grant'
+    );
     $nb = $runs($toolp);
     $r = $call($tmgr, $toolp, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $cattok]]);
     $check('category', $r['code'] === 200 && $runs($toolp) === $nb + 1, 'category grant covers another destructive tool');
     $nb = $runs($toolf);
     $r = $call($tmgr, $toolf, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $cattok]]);
-    $check('category', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'not_covering' && $runs($toolf) === $nb,
-        'category grant never covers a financial tool (not_covering)');
+    $check(
+        'category',
+        $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'not_covering' && $runs($toolf) === $nb,
+        'category grant never covers a financial tool (not_covering)'
+    );
     $set(['grants_category' => 0]);
     $r = $call($tmgr, $toolp, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $cattok]]);
     $check('category', $r['code'] === 202, 'site switch "all destructive" off: category grant no longer covers');
@@ -525,66 +735,104 @@ try {
     $fintok = $hdr($r, 'X-Servio-Grant');
     $nb = $runs($toolf);
     $r = $call($tmgr, $toolf, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $fintok]]);
-    $check('financial', $fintok !== '' && $r['code'] === 200 && $runs($toolf) === $nb + 1, 'financial tool granted per tool: works');
+    $check(
+        'financial',
+        $fintok !== '' && $r['code'] === 200 && $runs($toolf) === $nb + 1,
+        'financial tool granted per tool: works'
+    );
 
-    // ===================================================================== Site switches + permanent
+    // Section: Site switches + permanent.
     echo "Site switches and permanent grants\n";
     $a = $args();
     $r = $call($tmgr, $toold, $a, ['sign' => true]);
     $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cidof($r)], ['sign' => true, 'headers' => [
         'X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=tool; duration=permanent']]);
     $permtok = $hdr($r, 'X-Servio-Grant');
-    $check('permanent', $permtok !== '' && $hdr($r, 'X-Servio-Grant-Expires') === 'never' && (int) $lastgrant($mgr['id'])->expires === 0,
-        'until revoked: Expires never, expires 0');
+    $check(
+        'permanent',
+        $permtok !== '' && $hdr($r, 'X-Servio-Grant-Expires') === 'never' && (int) $lastgrant($mgr['id'])->expires === 0,
+        'until revoked: Expires never, expires 0'
+    );
     $set(['grants_permanent' => 0]);
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $permtok]]);
-    $check('permanent', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'off', 'permanent switched off: existing permanent grant stops (off)');
+    $check(
+        'permanent',
+        $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'off',
+        'permanent switched off: existing permanent grant stops (off)'
+    );
     $a = $args();
     $r = $call($tmgr, $toold, $a, ['sign' => true]);
     $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cidof($r)], ['sign' => true, 'headers' => [
         'X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=tool; duration=permanent']]);
-    $check('permanent', $r['code'] === 200 && $hdr($r, 'X-Servio-Grant-Status') === 'refused:permanent_off', 'new permanent refused while off');
+    $check(
+        'permanent',
+        $r['code'] === 200 && $hdr($r, 'X-Servio-Grant-Status') === 'refused:permanent_off',
+        'new permanent refused while off'
+    );
     $m2 = json_decode((string) file_get_contents($base . '/local/aiconnect/manifest.php'), true);
-    $check('permanent', !in_array('permanent', $m2['confirmation']['grants']['durations'], true), 'manifest drops "permanent" while off');
+    $check(
+        'permanent',
+        !in_array('permanent', $m2['confirmation']['grants']['durations'], true),
+        'manifest drops "permanent" while off'
+    );
     $set(['grants_permanent' => 1]);
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $permtok]]);
     $check('permanent', $r['code'] === 200, 'switched on again: the permanent grant works again');
     $set(['grants_kill_switch' => 1]);
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $permtok]]);
     $m2 = json_decode((string) file_get_contents($base . '/local/aiconnect/manifest.php'), true);
-    $check('stop', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'off' && $m2['confirmation']['grants']['enabled'] === false,
-        'kill switch: no grant honoured (off), manifest grants.enabled false');
+    $check(
+        'stop',
+        $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'off' && $m2['confirmation']['grants']['enabled'] === false,
+        'kill switch: no grant honoured (off), manifest grants.enabled false'
+    );
     $set(['grants_kill_switch' => 0, 'grants_enabled' => 0]);
     $a = $args();
     $r = $call($tmgr, $toold, $a, ['sign' => true]);
     $r = $call($tmgr, $toold, $a + ['confirmation_id' => $cidof($r)], ['sign' => true, 'headers' => [
         'X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=tool; duration=1h']]);
-    $check('stop', $r['code'] === 200 && $hdr($r, 'X-Servio-Grant-Status') === 'refused:grants_off', 'new grants off: refused:grants_off');
+    $check(
+        'stop',
+        $r['code'] === 200 && $hdr($r, 'X-Servio-Grant-Status') === 'refused:grants_off',
+        'new grants off: refused:grants_off'
+    );
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $permtok]]);
     $check('stop', $r['code'] === 200, 'new grants off: existing grants keep working');
     $set(['grants_enabled' => 1, 'grants_never' => $toold]);
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $permtok]]);
-    $check('stop', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'not_covering', 'tool on the never list: not_covering');
+    $check(
+        'stop',
+        $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'not_covering',
+        'tool on the never list: not_covering'
+    );
     $set(['grants_never' => 'aicv2.*']);
     $r = $call($tmgr, $toolp, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $cattok]]);
     $check('stop', $r['code'] === 202, 'never list "module.*" covers the module');
     $set(['grants_never' => '']);
 
-    // ===================================================================== Capability
+    // Section: Capability.
     echo "Who may grant (capability local/aiconnect:standinggrant) and the permission ceiling\n";
     $a = $args();
     $r = $call($tplain, $toold, $a, ['sign' => true]);
     $nb = $runs($toold);
     $r = $call($tplain, $toold, $a + ['confirmation_id' => $cidof($r)], ['sign' => true, 'headers' => [
         'X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=tool; duration=1h']]);
-    $check('capability', $r['code'] === 200 && $runs($toold) === $nb + 1 && $hdr($r, 'X-Servio-Grant') === ''
+    $check(
+        'capability',
+        $r['code'] === 200 && $runs($toold) === $nb + 1 && $hdr($r, 'X-Servio-Grant') === ''
         && $hdr($r, 'X-Servio-Grant-Status') === 'refused:no_permission',
-        'user without the capability: inline approve works, nothing remembered (refused:no_permission)');
+        'user without the capability: inline approve works, nothing remembered (refused:no_permission)'
+    );
     $check('capability', !has_capability('local/aiconnect:standinggrant', $syscontext, $plain['id'])
         && has_capability('local/aiconnect:standinggrant', $syscontext, $mgr['id']), 'default: managers only');
     $r = $call($tplain, $toolg, $args(), ['sign' => true]);
-    $check('ceiling', in_array($r['code'], [400, 403], true) && $DB->count_records('local_aiconnect_pending', ['userid' => $plain['id'], 'tool' => $toolg]) === 0,
-        'tool\'s own capability check refuses at the preview (no request queued)', [$r['code'], $r['json']]);
+    $check(
+        'ceiling',
+        in_array($r['code'], [400, 403], true)
+        && $DB->count_records('local_aiconnect_pending', ['userid' => $plain['id'], 'tool' => $toolg]) === 0,
+        'tool\'s own capability check refuses at the preview (no request queued)',
+        [$r['code'], $r['json']]
+    );
     // A grant never widens: "lim" may grant but lacks moodle/course:create.
     $a = $args();
     $r = $call($tlim, $toold, $a, ['sign' => true]);
@@ -593,32 +841,66 @@ try {
     $limtok = $hdr($r, 'X-Servio-Grant');
     $nb = $runs($toolg);
     $r = $call($tlim, $toolg, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $limtok]]);
-    $check('ceiling', $limtok !== '' && $r['code'] >= 400 && $runs($toolg) === $nb,
-        'a category grant never widens the user\'s permissions (guarded tool still refused, nothing ran)', [$r['code'], $r['json']]);
+    $check(
+        'ceiling',
+        $limtok !== '' && $r['code'] >= 400 && $runs($toolg) === $nb,
+        'a category grant never widens the user\'s permissions (guarded tool still refused, nothing ran)',
+        [$r['code'], $r['json']]
+    );
     $nb = $runs($toolp);
     $r = $call($tlim, $toolp, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $limtok]]);
     $check('ceiling', $r['code'] === 200 && $runs($toolp) === $nb + 1, 'the same grant covers a tool the user may run');
     role_unassign($limrole, $lim['id'], $syscontext->id);
     accesslib_clear_all_caches(true);
     $r = $call($tlim, $toolp, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $limtok]]);
-    $check('capability', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'off',
-        'capability taken away: the user\'s grant stops at once (off)');
+    $check(
+        'capability',
+        $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'off',
+        'capability taken away: the user\'s grant stops at once (off)'
+    );
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'path' => $path($toold), 'headers' => ['X-Servio-Grant' => $gtok],
         'host' => 'internal.example:8080', 'sign_host' => $sitehost]);
-    $check('signature', $r['code'] === 200, 'reverse proxy changed the Host header: the public host is accepted', [$r['code'], $r['json']]);
+    $check(
+        'signature',
+        $r['code'] === 200,
+        'reverse proxy changed the Host header: the public host is accepted',
+        [$r['code'], $r['json']]
+    );
 
-    // ===================================================================== Revoke
+    // Section: Revoke.
     echo "Revoke\n";
     $r = $send($tmgr, '/local/aiconnect/grants.php?action=revoke', '', ['headers' => ['X-Servio-Grant' => $convtok]]);
-    $check('revoke', $r['code'] === 403 && ($r['json']['error'] ?? '') === 'client_not_trusted', 'revoke unsigned: 403 client_not_trusted');
-    $r = $send($tother, '/local/aiconnect/grants.php?action=revoke', '', ['sign' => true, 'headers' => ['X-Servio-Grant' => $convtok]]);
+    $check(
+        'revoke',
+        $r['code'] === 403 && ($r['json']['error'] ?? '') === 'client_not_trusted',
+        'revoke unsigned: 403 client_not_trusted'
+    );
+    $r = $send(
+        $tother,
+        '/local/aiconnect/grants.php?action=revoke',
+        '',
+        ['sign' => true, 'headers' => ['X-Servio-Grant' => $convtok]]
+    );
     $check('revoke', $r['code'] === 400, 'revoke by another user (signed): refused');
-    $r = $send($tmgr, '/local/aiconnect/grants.php?action=revoke', '', ['sign' => true, 'headers' => ['X-Servio-Grant' => $convtok]]);
-    $check('revoke', $r['code'] === 200 && ($r['json']['revoked'] ?? false) === true, 'the runtime revokes its token (conversation end)');
+    $r = $send(
+        $tmgr,
+        '/local/aiconnect/grants.php?action=revoke',
+        '',
+        ['sign' => true, 'headers' => ['X-Servio-Grant' => $convtok]]
+    );
+    $check(
+        'revoke',
+        $r['code'] === 200 && ($r['json']['revoked'] ?? false) === true,
+        'the runtime revokes its token (conversation end)'
+    );
     $r = $call($tmgr, $toolp, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $convtok]]);
-    $check('revoke', $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'revoked', 'next call after revoke: 202 + revoked');
+    $check(
+        'revoke',
+        $r['code'] === 202 && $hdr($r, 'X-Servio-Grant-Status') === 'revoked',
+        'next call after revoke: 202 + revoked'
+    );
 
-    // ===================================================================== Pages
+    // Section: Pages.
     echo "Site pages: approve and remember, waiting requests, permissions\n";
     $bm = $browser($mgr);
     $bp2 = $browser($plain);
@@ -626,15 +908,27 @@ try {
     $a = $args();
     $cidp = $cidof($call($tplain, $toold, $a));
     $page = ($bp2['get'])($base . '/local/aiconnect/aiactions.php?id=' . $cidp);
-    $check('pages', strpos($page['html'], $cidp) !== false && strpos($page['html'], 'name="remember"') === false,
-        'user without the capability: confirm page without "remember"');
+    $check(
+        'pages',
+        strpos($page['html'], $cidp) !== false && strpos($page['html'], 'name="remember"') === false,
+        'user without the capability: confirm page without "remember"'
+    );
     $cidm = $cidof($call($tmgr, $toolf, $args()));
     $page = ($bm['get'])($base . '/local/aiconnect/aiactions.php?id=' . $cidm);
-    $check('pages', strpos($page['html'], 'name="remember"') !== false && strpos($page['html'], 'value="category"') === false,
-        'financial tool: "remember" offered, the "all destructive" scope hidden');
-    $page = ($bo['get'])($base . '/local/aiconnect/aiactions.php?id=' . $cidp, ['sesskey' => $sesskey($page['html']), 'id' => $cidp, 'do' => 'confirm']);
+    $check(
+        'pages',
+        strpos($page['html'], 'name="remember"') !== false && strpos($page['html'], 'value="category"') === false,
+        'financial tool: "remember" offered, the "all destructive" scope hidden'
+    );
+    $page = ($bo['get'])(
+        $base . '/local/aiconnect/aiactions.php?id=' . $cidp,
+        ['sesskey' => $sesskey($page['html']), 'id' => $cidp, 'do' => 'confirm']
+    );
     $check('pages', $row($cidp)->status === 'pending', 'another signed-in user cannot decide the request');
-    $page = ($bp2['get'])($base . '/local/aiconnect/aiactions.php?id=' . $cidp, ['id' => $cidp, 'do' => 'confirm', 'sesskey' => 'wrong']);
+    $page = ($bp2['get'])(
+        $base . '/local/aiconnect/aiactions.php?id=' . $cidp,
+        ['id' => $cidp, 'do' => 'confirm', 'sesskey' => 'wrong']
+    );
     $check('pages', $row($cidp)->status === 'pending', 'decision without a valid sesskey is refused (SEC-23)');
     $page = ($bp2['get'])($base . '/local/aiconnect/aiactions.php?id=' . $cidp, null, ['Authorization: Bearer ' . $tplain]);
     $check('pages', $page['code'] === 403, 'page request with an Authorization header: 403');
@@ -656,20 +950,40 @@ try {
     $nf = $runs($toolf);
     $post = ($bm['get'])($base . '/local/aiconnect/aiactions.php?id=' . $w[0], ['sesskey' => $sesskey($page['html']), 'id' => $w[0],
         'do' => 'confirm', 'remember' => '1h', 'scope' => 'category', 'applywaiting' => 1]);
-    $check('waiting', in_array($post['code'], [302, 303], true) && $row($w[0])->status === 'executed', 'approve on the page: executed', $post['code']);
-    $check('waiting', $row($w[1])->status === 'executed' && $row($w[2])->status === 'executed' && $row($wp)->status === 'executed'
-        && $runs($toold) === $nd + 3 && $runs($toolp) === $np + 1, 'apply to waiting: the other covered requests ran once each',
-        [$row($w[1])->status, $row($w[2])->status, $row($wp)->status, $runs($toold) - $nd, $runs($toolp) - $np, $lastgrant($mgr['id']),
-        $DB->get_records('local_aiconnect_conflog', ['userid' => $mgr['id'], 'event' => 'grant_refused'])]);
-    $check('waiting', $row($wf)->status === 'pending' && $runs($toolf) === $nf, 'a waiting financial request is NOT covered by a category rule');
+    $check(
+        'waiting',
+        in_array($post['code'], [302, 303], true) && $row($w[0])->status === 'executed',
+        'approve on the page: executed',
+        $post['code']
+    );
+    $check(
+        'waiting',
+        $row($w[1])->status === 'executed' && $row($w[2])->status === 'executed' && $row($wp)->status === 'executed'
+        && $runs($toold) === $nd + 3 && $runs($toolp) === $np + 1,
+        'apply to waiting: the other covered requests ran once each',
+        [$row($w[1])->status, $row($w[2])->status, $row($wp)->status, $runs($toold) - $nd, $runs($toolp) - $np,
+        $lastgrant($mgr['id']), $DB->get_records('local_aiconnect_conflog', ['userid' => $mgr['id'], 'event' => 'grant_refused'])]
+    );
+    $check(
+        'waiting',
+        $row($wf)->status === 'pending' && $runs($toolf) === $nf,
+        'a waiting financial request is NOT covered by a category rule'
+    );
     $check('waiting', $row($wo)->status === 'pending', 'a waiting request of another connection is NOT covered');
     $pg = $lastgrant($mgr['id']);
-    $check('waiting', $pg->grantedvia === 'confirm_page' && $pg->tokenprefix === '' && $pg->clientkey === 'rest:claude'
+    $check(
+        'waiting',
+        $pg->grantedvia === 'confirm_page' && $pg->tokenprefix === '' && $pg->clientkey === 'rest:claude'
         && $DB->count_records('local_aiconnect_conflog', ['event' => 'confirmed_via_grant', 'userid' => $mgr['id']]) === 3,
-        'page grant: token-less, bound to the connection; each approved request logged (confirmed_via_grant)');
+        'page grant: token-less, bound to the connection; each approved request logged (confirmed_via_grant)'
+    );
     $nb = $runs($toold);
     $r = $call($tmgr, $toold, $args());
-    $check('waiting', $r['code'] === 200 && $runs($toold) === $nb + 1, 'page grant: the next unsigned call of that connection runs without asking');
+    $check(
+        'waiting',
+        $r['code'] === 200 && $runs($toold) === $nb + 1,
+        'page grant: the next unsigned call of that connection runs without asking'
+    );
     $r = $call($tmgr2, $toold, $args());
     $check('waiting', $r['code'] === 202, 'the page grant does not reach another connection of the same user');
     // Permissions page.
@@ -677,19 +991,41 @@ try {
     $check('pages', strpos($pp['html'], 'goldnat (goldnat.ai)') !== false && strpos($pp['html'], 'name="grantid"') !== false
         && strpos($pp['html'], 'sgr_') === false, 'permissions page lists grants ("goldnat (goldnat.ai)"), no secrets');
     $victim = (int) $pg->id;
-    ($bo['get'])($base . '/local/aiconnect/aipermissions.php', ['sesskey' => $sesskey(($bo['get'])($base . '/local/aiconnect/aipermissions.php')['html']),
-        'do' => 'revoke', 'grantid' => $victim]);
-    $check('pages', (int) $DB->get_field('local_aiconnect_grant', 'revoked', ['id' => $victim]) === 0, 'another user cannot remove the grant');
+    $otherpage = ($bo['get'])($base . '/local/aiconnect/aipermissions.php');
+    ($bo['get'])(
+        $base . '/local/aiconnect/aipermissions.php',
+        ['sesskey' => $sesskey($otherpage['html']), 'do' => 'revoke', 'grantid' => $victim]
+    );
+    $check(
+        'pages',
+        (int) $DB->get_field('local_aiconnect_grant', 'revoked', ['id' => $victim]) === 0,
+        'another user cannot remove the grant'
+    );
     ($bm['get'])($base . '/local/aiconnect/aipermissions.php', ['sesskey' => 'wrong', 'do' => 'revoke', 'grantid' => $victim]);
-    $check('pages', (int) $DB->get_field('local_aiconnect_grant', 'revoked', ['id' => $victim]) === 0, 'Remove without a valid sesskey is refused');
-    $post = ($bm['get'])($base . '/local/aiconnect/aipermissions.php', ['sesskey' => $sesskey($pp['html']), 'do' => 'revoke', 'grantid' => $victim]);
-    $check('revoke', (int) $DB->get_field('local_aiconnect_grant', 'revoked', ['id' => $victim]) > 0, 'the user removes the grant on the page');
+    $check(
+        'pages',
+        (int) $DB->get_field('local_aiconnect_grant', 'revoked', ['id' => $victim]) === 0,
+        'Remove without a valid sesskey is refused'
+    );
+    $post = ($bm['get'])(
+        $base . '/local/aiconnect/aipermissions.php',
+        ['sesskey' => $sesskey($pp['html']), 'do' => 'revoke', 'grantid' => $victim]
+    );
+    $check(
+        'revoke',
+        (int) $DB->get_field('local_aiconnect_grant', 'revoked', ['id' => $victim]) > 0,
+        'the user removes the grant on the page'
+    );
     $r = $call($tmgr, $toold, $args());
     $check('revoke', $r['code'] === 202, 'removed on the page: the next call asks again');
     $post = ($bm['get'])($base . '/local/aiconnect/aipermissions.php', ['sesskey' => $sesskey($pp['html']), 'do' => 'newrule',
         'clientid' => 'chatgpt', 'target' => $toolp, 'duration' => 'today']);
     $nr = $lastgrant($mgr['id']);
-    $check('pages', $nr->grantedvia === 'permissions_page' && $nr->clientkey === 'rest:chatgpt' && $nr->tool === $toolp, 'new rule on the permissions page');
+    $check(
+        'pages',
+        $nr->grantedvia === 'permissions_page' && $nr->clientkey === 'rest:chatgpt' && $nr->tool === $toolp,
+        'new rule on the permissions page'
+    );
     $nb = $runs($toolp);
     $r = $call($tmgr2, $toolp, $args());
     $check('pages', $r['code'] === 200 && $runs($toolp) === $nb + 1, 'the new rule works for that connection');
@@ -699,7 +1035,7 @@ try {
     $pp2 = ($bp2['get'])($base . '/local/aiconnect/aipermissions.php');
     $check('pages', strpos($pp2['html'], 'name="target"') === false, 'user without the capability: no "new rule" form');
 
-    // ===================================================================== Grant request
+    // Section: Grant request.
     echo "Grant request (the app's settings toggle)\n";
     $verifier = $b64(random_bytes(32));
     $challenge = $b64(hash('sha256', $verifier, true));
@@ -708,33 +1044,62 @@ try {
         'code_challenge_method' => 'S256'];
     $gr = static fn(array $over = []) => $base . '/local/aiconnect/grantrequest.php?' . http_build_query($over + $q, '', '&');
     $page = ($bm['get'])($gr());
-    $check('request', strpos($page['html'], 'name="grant_allow"') !== false && strpos($page['html'], 'goldnat (goldnat.ai)') !== false,
-        'request page shows Allow / Don\'t allow and the app\'s name');
+    $check(
+        'request',
+        strpos($page['html'], 'name="grant_allow"') !== false && strpos($page['html'], 'goldnat (goldnat.ai)') !== false,
+        'request page shows Allow / Don\'t allow and the app\'s name'
+    );
     $bad = ($bm['get'])($gr(['redirect_uri' => 'https://evil.example/cb']));
-    $check('request', $bad['location'] === '' && strpos($bad['html'], 'name="grant_allow"') === false, 'unregistered redirect_uri: error page, no redirect');
+    $check(
+        'request',
+        $bad['location'] === '' && strpos($bad['html'], 'name="grant_allow"') === false,
+        'unregistered redirect_uri: error page, no redirect'
+    );
     $bad = ($bm['get'])($gr(['redirect_uri' => 'urn:ietf:wg:oauth:2.0:oob']));
-    $check('request', strpos($bad['html'], 'name="grant_allow"') === false, 'copy-the-code address only for the runtime\'s own client');
+    $check(
+        'request',
+        strpos($bad['html'], 'name="grant_allow"') === false,
+        'copy-the-code address only for the runtime\'s own client'
+    );
     $bad = ($bm['get'])($gr(['code_challenge_method' => 'plain']));
     $check('request', strpos($bad['html'], 'name="grant_allow"') === false, 'PKCE other than S256: refused');
     $bad = ($bm['get'])($gr(['tool' => $toolf, 'scope' => 'category']));
-    $check('request', strpos($bad['html'], 'name="grant_allow"') !== false, 'category request is offered (financial tools are never in it)');
+    $check(
+        'request',
+        strpos($bad['html'], 'name="grant_allow"') !== false,
+        'category request is offered (financial tools are never in it)'
+    );
     $bad = ($bp2['get'])($gr());
     $check('request', strpos($bad['html'], 'name="grant_allow"') === false, 'user without the capability: request refused');
     $deny = ($bm['get'])($gr(), ['sesskey' => $sesskey($page['html']), 'do' => 'deny']);
-    $check('request', strpos($deny['location'], 'https://goldnat.ai/oauth/callback?') === 0 && strpos($deny['location'], 'error=access_denied') !== false
+    $check('request', strpos($deny['location'], 'https://goldnat.ai/oauth/callback?') === 0
+        && strpos($deny['location'], 'error=access_denied') !== false
         && strpos($deny['location'], 'state=st' . $tag) !== false, 'Don\'t allow: redirect with error=access_denied&state');
     $allow = ($bm['get'])($gr(), ['sesskey' => 'wrong', 'do' => 'allow']);
     $check('request', $allow['location'] === '', 'Allow without a valid sesskey: refused');
     $allow = ($bm['get'])($gr(), ['sesskey' => $sesskey($page['html']), 'do' => 'allow']);
     parse_str((string) parse_url($allow['location'], PHP_URL_QUERY), $back);
     $code = (string) ($back['grant_code'] ?? '');
-    $check('request', preg_match('/^sgc_[A-Za-z0-9_-]{43}$/', $code) && ($back['state'] ?? '') === 'st' . $tag, 'Allow: redirect with grant_code + state');
+    $check(
+        'request',
+        preg_match('/^sgc_[A-Za-z0-9_-]{43}$/', $code) && ($back['state'] ?? '') === 'st' . $tag,
+        'Allow: redirect with grant_code + state'
+    );
     $r = $call($tmgr, $toold, $args(), ['sign' => true]);
     $check('request', $r['code'] === 202, 'a grant that was not exchanged yet lets nothing run');
     $body = json_encode(['grant_code' => $code, 'code_verifier' => $verifier]);
     $r = $send($tmgr, '/local/aiconnect/grants.php', $body);
-    $check('request', $r['code'] === 403 && ($r['json']['error'] ?? '') === 'client_not_trusted', 'exchange unsigned: 403 client_not_trusted');
-    $r = $send($tmgr, '/local/aiconnect/grants.php', json_encode(['grant_code' => $code, 'code_verifier' => 'wrong-' . $verifier]), ['sign' => true]);
+    $check(
+        'request',
+        $r['code'] === 403 && ($r['json']['error'] ?? '') === 'client_not_trusted',
+        'exchange unsigned: 403 client_not_trusted'
+    );
+    $r = $send(
+        $tmgr,
+        '/local/aiconnect/grants.php',
+        json_encode(['grant_code' => $code, 'code_verifier' => 'wrong-' . $verifier]),
+        ['sign' => true]
+    );
     $check('request', $r['code'] === 400, 'wrong verifier: 400 invalid_grant');
     $r = $send($tother, '/local/aiconnect/grants.php', $body, ['sign' => true]);
     $check('request', $r['code'] === 400, 'exchange by another user (signed): 400');
@@ -750,20 +1115,32 @@ try {
     $r = $call($tmgr, $toold, $args(), ['sign' => true, 'headers' => ['X-Servio-Grant' => $reqtok]]);
     $check('request', $r['code'] === 200 && $runs($toold) === $nb + 1, 'the requested grant works on signed calls');
     $r = $send($tmgr, '/local/aiconnect/grants.php', '', ['method' => 'GET', 'sign' => true]);
-    $check('request', $r['code'] === 200 && count($r['json']['grants'] ?? []) >= 1 && strpos($r['text'], 'sgr_') === false,
-        'signed list: this connection\'s grants, no secrets');
+    $check(
+        'request',
+        $r['code'] === 200 && count($r['json']['grants'] ?? []) >= 1 && strpos($r['text'], 'sgr_') === false,
+        'signed list: this connection\'s grants, no secrets'
+    );
     $r = $send($tmgr, '/local/aiconnect/grants.php', '', ['method' => 'GET']);
     $check('request', $r['code'] === 403, 'unsigned list: 403');
 
-    // ===================================================================== Add-ons
+    // Section: Add-ons.
     echo "Paid add-ons: destructive tools through the core flow\n";
     $victimuser = $mkuser('victim');
     $r = $call($tmgr, 'moodle.suspendUser', ['userid' => $victimuser['id']], ['sign' => true]);
-    $check('addons', $r['code'] === 202 && $secretof($r) !== '', 'Admin add-on moodle.suspendUser: 202 + inline secret', [$r['code'], $r['json']]);
+    $check(
+        'addons',
+        $r['code'] === 202 && $secretof($r) !== '',
+        'Admin add-on moodle.suspendUser: 202 + inline secret',
+        [$r['code'], $r['json']]
+    );
     $r = $call($tmgr, 'moodle.suspendUser', ['userid' => $victimuser['id'], 'confirmation_id' => $cidof($r)], ['sign' => true,
         'headers' => ['X-Servio-Confirm-Secret' => $secretof($r)]]);
-    $check('addons', $r['code'] === 200 && (int) $DB->get_field('user', 'suspended', ['id' => $victimuser['id']]) === 1,
-        'Admin add-on: inline approve suspends the user once', [$r['code'], $r['json']]);
+    $check(
+        'addons',
+        $r['code'] === 200 && (int) $DB->get_field('user', 'suspended', ['id' => $victimuser['id']]) === 1,
+        'Admin add-on: inline approve suspends the user once',
+        [$r['code'], $r['json']]
+    );
     // Teacher: removeGroupMember in a throw-away course.
     $course = create_course((object) ['fullname' => 'CV2 ' . $tag, 'shortname' => 'cv2' . $tag, 'category' => 1]);
     $made['courses'][] = (int) $course->id;
@@ -777,22 +1154,49 @@ try {
     groups_add_member($groupid, $student['id']);
     $tteacher = $token($teacher['id']);
     $r = $call($tteacher, 'moodle.removeGroupMember', ['groupid' => $groupid, 'userid' => $student['id']], ['sign' => true]);
-    $check('addons', $r['code'] === 202 && $secretof($r) !== '', 'Teacher add-on moodle.removeGroupMember: 202 + inline secret', [$r['code'], $r['json']]);
-    $r = $call($tteacher, 'moodle.removeGroupMember', ['groupid' => $groupid, 'userid' => $student['id'], 'confirmation_id' => $cidof($r)],
-        ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=tool; duration=1h']]);
-    $check('addons', $r['code'] === 200 && !groups_is_member($groupid, $student['id'])
+    $check(
+        'addons',
+        $r['code'] === 202 && $secretof($r) !== '',
+        'Teacher add-on moodle.removeGroupMember: 202 + inline secret',
+        [$r['code'], $r['json']]
+    );
+    $r = $call(
+        $tteacher,
+        'moodle.removeGroupMember',
+        ['groupid' => $groupid, 'userid' => $student['id'], 'confirmation_id' => $cidof($r)],
+        ['sign' => true,
+            'headers' => ['X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Remember' => 'scope=tool; duration=1h']]
+    );
+    $check(
+        'addons',
+        $r['code'] === 200 && !groups_is_member($groupid, $student['id'])
         && $hdr($r, 'X-Servio-Grant-Status') === 'refused:no_permission',
-        'Teacher add-on: approve removes the member once; a teacher may not remember (no capability)', [$r['code'], $r['h']]);
+        'Teacher add-on: approve removes the member once; a teacher may not remember (no capability)',
+        [$r['code'], $r['h']]
+    );
     // Student: deletePersonalEvent.
     $tstudent = $token($student['id']);
-    $ev = \calendar_event::create((object) ['name' => 'CV2 ' . $tag, 'eventtype' => 'user', 'userid' => $student['id'], 'courseid' => 0,
-        'groupid' => 0, 'modulename' => 0, 'instance' => 0, 'timestart' => time() + 86400, 'timeduration' => 0, 'format' => FORMAT_HTML,
-        'description' => ''], false);
+    $ev = \calendar_event::create((object) ['name' => 'CV2 ' . $tag, 'eventtype' => 'user', 'userid' => $student['id'],
+        'courseid' => 0, 'groupid' => 0, 'modulename' => 0, 'instance' => 0, 'timestart' => time() + 86400,
+        'timeduration' => 0, 'format' => FORMAT_HTML, 'description' => ''], false);
     $r = $call($tstudent, 'moodle.deletePersonalEvent', ['eventid' => (int) $ev->id], ['sign' => true]);
-    $check('addons', $r['code'] === 202 && $secretof($r) !== '', 'Student add-on moodle.deletePersonalEvent: 202 + inline secret', [$r['code'], $r['json']]);
-    $r = $call($tstudent, 'moodle.deletePersonalEvent', ['eventid' => (int) $ev->id, 'confirmation_id' => $cidof($r)], ['sign' => true,
-        'headers' => ['X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Confirm-Decision' => 'reject']]);
-    $check('addons', $r['code'] === 410 && $DB->record_exists('event', ['id' => $ev->id]), 'Student add-on: decline keeps the event');
+    $check(
+        'addons',
+        $r['code'] === 202 && $secretof($r) !== '',
+        'Student add-on moodle.deletePersonalEvent: 202 + inline secret',
+        [$r['code'], $r['json']]
+    );
+    $r = $call(
+        $tstudent,
+        'moodle.deletePersonalEvent',
+        ['eventid' => (int) $ev->id, 'confirmation_id' => $cidof($r)],
+        ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Confirm-Decision' => 'reject']]
+    );
+    $check(
+        'addons',
+        $r['code'] === 410 && $DB->record_exists('event', ['id' => $ev->id]),
+        'Student add-on: decline keeps the event'
+    );
     $r = $call($tstudent, 'moodle.deletePersonalEvent', ['eventid' => (int) $ev->id]);
     $check('addons', $r['code'] === 202 && $secretof($r) === '', 'Student add-on unsigned: link flow (no secret)');
     // Certificate + Questionnaire add-ons (fixtures of the DEV clone).
@@ -800,33 +1204,65 @@ try {
     if ($issue) {
         $issueid = (int) reset($issue)->id;
         $r = $call($tmgr, 'certificate_pro.deleteIssuedCertificate', ['issueid' => $issueid], ['sign' => true]);
-        $check('addons', $r['code'] === 202 && $secretof($r) !== '', 'Certificate add-on deleteIssuedCertificate: 202 + inline secret', [$r['code'], $r['json']]);
-        $r = $call($tmgr, 'certificate_pro.deleteIssuedCertificate', ['issueid' => $issueid, 'confirmation_id' => $cidof($r)], ['sign' => true,
-            'headers' => ['X-Servio-Confirm-Secret' => $secretof($r)]]);
-        $check('addons', $r['code'] === 200 && !$DB->record_exists('customcert_issues', ['id' => $issueid]), 'Certificate add-on: approve deletes the issue once',
-            [$r['code'], $r['json']]);
+        $check(
+            'addons',
+            $r['code'] === 202 && $secretof($r) !== '',
+            'Certificate add-on deleteIssuedCertificate: 202 + inline secret',
+            [$r['code'], $r['json']]
+        );
+        $r = $call(
+            $tmgr,
+            'certificate_pro.deleteIssuedCertificate',
+            ['issueid' => $issueid, 'confirmation_id' => $cidof($r)],
+            ['sign' => true, 'headers' => ['X-Servio-Confirm-Secret' => $secretof($r)]]
+        );
+        $check(
+            'addons',
+            $r['code'] === 200 && !$DB->record_exists('customcert_issues', ['id' => $issueid]),
+            'Certificate add-on: approve deletes the issue once',
+            [$r['code'], $r['json']]
+        );
     }
     $qnr = $DB->get_records('questionnaire', null, 'id ASC', 'id', 0, 1);
     if ($qnr) {
         $qargs = ['questionnaireid' => (int) reset($qnr)->id, 'subject' => 'CV2 ' . $tag, 'message' => 'test'];
         $r = $call($tmgr, 'questionnaire_pro.sendReminderToNonRespondents', $qargs, ['sign' => true]);
-        $check('addons', $r['code'] === 202 && $secretof($r) !== '', 'Questionnaire add-on sendReminderToNonRespondents: 202 + inline secret',
-            [$r['code'], $r['json']]);
+        $check(
+            'addons',
+            $r['code'] === 202 && $secretof($r) !== '',
+            'Questionnaire add-on sendReminderToNonRespondents: 202 + inline secret',
+            [$r['code'], $r['json']]
+        );
         if ($r['code'] === 202) {
-            $r = $call($tmgr, 'questionnaire_pro.sendReminderToNonRespondents', $qargs + ['confirmation_id' => $cidof($r)], ['sign' => true,
-                'headers' => ['X-Servio-Confirm-Secret' => $secretof($r), 'X-Servio-Confirm-Decision' => 'reject']]);
+            $r = $call(
+                $tmgr,
+                'questionnaire_pro.sendReminderToNonRespondents',
+                $qargs + ['confirmation_id' => $cidof($r)],
+                ['sign' => true,
+                'headers' => ['X-Servio-Confirm-Secret' => $secretof($r),
+                'X-Servio-Confirm-Decision' => 'reject']]
+            );
             $check('addons', $r['code'] === 410, 'Questionnaire add-on: decline sends nothing (410)');
         }
     }
 
-    // ===================================================================== Keys
+    // Section: Keys.
     echo "Keys\n";
     $x = runtime_signature::PINNED['goldnat']['d441e5ef4fe2046d'];
-    $check('keys', runtime_signature::valid_key('d441e5ef4fe2046d', $x), 'pinned production key of goldnat is valid (kid = first 16 hex of sha256(x))');
+    $check(
+        'keys',
+        runtime_signature::valid_key('d441e5ef4fe2046d', $x),
+        'pinned production key of goldnat is valid (kid = first 16 hex of sha256(x))'
+    );
     unset_config('runtime_keys_goldnat', 'local_aiconnect');
     $keys = runtime_signature::keys_of('goldnat', true);
     $cache = json_decode((string) get_config('local_aiconnect', 'runtime_keys_goldnat'), true);
-    $check('keys', isset($keys['d441e5ef4fe2046d']) && !empty($cache['fetched']), 'refresh from the fixed https URL works and is cached (24 h)', $cache);
+    $check(
+        'keys',
+        isset($keys['d441e5ef4fe2046d']) && !empty($cache['fetched']),
+        'refresh from the fixed https URL works and is cached (24 h)',
+        $cache
+    );
     $tried = (int) $cache['tried'];
     runtime_signature::public_key('goldnat', 'feedfacefeedface');
     $cache = json_decode((string) get_config('local_aiconnect', 'runtime_keys_goldnat'), true);
@@ -844,7 +1280,7 @@ try {
     $r = $call($tmgr, $toold, $args(), ['sign' => true]);
     $check('keys', $secretof($r) !== '', 'the regular test key file (command line, at most one hour) works again');
 
-    // ===================================================================== Audit
+    // Section: Audit.
     echo "Audit\n";
     $ids = $made['users'];
     [$insql, $inparams] = $DB->get_in_or_equal($ids);
@@ -854,23 +1290,60 @@ try {
         'grant_revoked_runtime', 'confirmed_via_grant', 'grant_requested', 'executed'];
     $missing = array_values(array_diff($need, $events));
     $check('audit', !$missing, 'every decision, grant, use, refusal and removal is in the confirmation log', $missing);
-    $logs = $DB->get_fieldset_select('logstore_standard_log', 'DISTINCT eventname', "relateduserid $insql AND component = 'local_aiconnect'", $inparams);
-    $needev = ['\\local_aiconnect\\event\\grant_created', '\\local_aiconnect\\event\\grant_revoked', '\\local_aiconnect\\event\\grant_used',
-        '\\local_aiconnect\\event\\grant_refused', '\\local_aiconnect\\event\\ai_action_confirmed', '\\local_aiconnect\\event\\ai_action_rejected'];
-    $check('audit', !array_diff($needev, $logs), 'Moodle events in the standard log (grant created / removed / used / refused)', array_values(array_diff($needev, $logs)));
-    $notes = $DB->get_records_select('notifications', "useridto $insql AND component = 'local_aiconnect' AND eventtype = 'grantcreated'", $inparams);
-    $check('audit', count($notes) > 0 && strpos(json_encode(array_values($notes)), 'sgr_') === false,
-        'the user gets a Moodle notification (bell) on a new grant, no secret in it');
-    $check('audit', $DB->record_exists('message_providers', ['component' => 'local_aiconnect', 'name' => 'grantcreated'])
+    $logs = $DB->get_fieldset_select(
+        'logstore_standard_log',
+        'DISTINCT eventname',
+        "relateduserid $insql AND component = 'local_aiconnect'",
+        $inparams
+    );
+    $needev = ['\\local_aiconnect\\event\\grant_created', '\\local_aiconnect\\event\\grant_revoked',
+        '\\local_aiconnect\\event\\grant_used', '\\local_aiconnect\\event\\grant_refused',
+        '\\local_aiconnect\\event\\ai_action_confirmed', '\\local_aiconnect\\event\\ai_action_rejected'];
+    $check(
+        'audit',
+        !array_diff($needev, $logs),
+        'Moodle events in the standard log (grant created / removed / used / refused)',
+        array_values(array_diff($needev, $logs))
+    );
+    $notes = $DB->get_records_select(
+        'notifications',
+        "useridto $insql AND component = 'local_aiconnect' AND eventtype = 'grantcreated'",
+        $inparams
+    );
+    $check(
+        'audit',
+        count($notes) > 0 && strpos(json_encode(array_values($notes)), 'sgr_') === false,
+        'the user gets a Moodle notification (bell) on a new grant, no secret in it'
+    );
+    $check(
+        'audit',
+        $DB->record_exists('message_providers', ['component' => 'local_aiconnect', 'name' => 'grantcreated'])
         && (int) get_config('message', 'email_provider_local_aiconnect_grantcreated_locked') === 1,
-        'message provider "grantcreated": popup by default, e-mail locked off', [get_config('message', 'email_provider_local_aiconnect_grantcreated_locked')]);
+        'message provider "grantcreated": popup by default, e-mail locked off',
+        [get_config('message', 'email_provider_local_aiconnect_grantcreated_locked')]
+    );
     $dump = json_encode([
         array_values($DB->get_records_select('local_aiconnect_conflog', "userid $insql", $inparams)),
-        array_values($DB->get_records_select('local_aiconnect_pending', "userid $insql", $inparams, '', 'id, resultjson, previewjson, argsjson, details')),
-        array_values($DB->get_records_select('logstore_standard_log', "relateduserid $insql AND component = 'local_aiconnect'", $inparams, '', 'id, other')),
+        array_values($DB->get_records_select(
+            'local_aiconnect_pending',
+            "userid $insql",
+            $inparams,
+            '',
+            'id, resultjson, previewjson, argsjson, details'
+        )),
+        array_values($DB->get_records_select(
+            'logstore_standard_log',
+            "relateduserid $insql AND component = 'local_aiconnect'",
+            $inparams,
+            '',
+            'id, other'
+        )),
     ]);
-    $check('audit', !preg_match('/(sgr_|csec_|sgc_)[A-Za-z0-9_-]{20}/', $dump) && strpos($dump, $tmgr) === false,
-        'no grant token, confirm secret, grant code or access token in the tables or the log');
+    $check(
+        'audit',
+        !preg_match('/(sgr_|csec_|sgc_)[A-Za-z0-9_-]{20}/', $dump) && strpos($dump, $tmgr) === false,
+        'no grant token, confirm secret, grant code or access token in the tables or the log'
+    );
 } catch (\Throwable $e) {
     echo 'ABORTED: ' . get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine() . "\n";
     $res['fail']++;

@@ -27,19 +27,24 @@ namespace local_aiconnect;
 use local_aiconnect\lib\redirect_uri;
 
 /**
+ * Unit tests for redirect uri.
+ *
  * @covers \local_aiconnect\lib\redirect_uri
  */
 final class redirect_uri_test extends \basic_testcase {
-
     /**
      * Registered lists are read from JSON, plain values and separated lists.
      */
     public function test_registered_list_formats(): void {
         $this->assertSame([redirect_uri::OOB], redirect_uri::registered_list('urn:ietf:wg:oauth:2.0:oob'));
-        $this->assertSame(['https://a.example/cb', redirect_uri::OOB],
-            redirect_uri::registered_list('["https://a.example/cb","urn:ietf:wg:oauth:2.0:oob"]'));
-        $this->assertSame(['https://a.example/cb', 'https://b.example/cb'],
-            redirect_uri::registered_list("https://a.example/cb\nhttps://b.example/cb"));
+        $this->assertSame(
+            ['https://a.example/cb', redirect_uri::OOB],
+            redirect_uri::registered_list('["https://a.example/cb","urn:ietf:wg:oauth:2.0:oob"]')
+        );
+        $this->assertSame(
+            ['https://a.example/cb', 'https://b.example/cb'],
+            redirect_uri::registered_list("https://a.example/cb\nhttps://b.example/cb")
+        );
         $this->assertSame([], redirect_uri::registered_list(''));
         $this->assertSame([], redirect_uri::registered_list(null));
     }

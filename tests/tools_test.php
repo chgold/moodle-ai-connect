@@ -26,13 +26,12 @@ namespace local_aiconnect;
 
 use local_aiconnect\controller\tools_controller;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
+ * Unit tests for tools.
+ *
  * @covers \local_aiconnect\controller\tools_controller
  */
 final class tools_test extends \advanced_testcase {
-
     /**
      * Unknown tool returns a structured `tool_not_found` error.
      */
@@ -50,8 +49,12 @@ final class tools_test extends \advanced_testcase {
         $this->resetAfterTest();
         set_config('edition', 'pro', 'local_aiconnect');
 
-        $result = (new tools_controller())->execute('moodle.enrollUser',
-            ['userid' => 1, 'courseid' => 1], 0, 'read');
+        $result = (new tools_controller())->execute(
+            'moodle.enrollUser',
+            ['userid' => 1, 'courseid' => 1],
+            0,
+            'read'
+        );
 
         $this->assertSame('insufficient_scope', $result['error']);
     }
@@ -107,8 +110,12 @@ final class tools_test extends \advanced_testcase {
         $gen->enrol_user($student->id, $course->id, 'student');
         $this->setUser($student);
 
-        $result = (new tools_controller())->execute('moodle.getAssignments',
-            ['courseid' => $course->id], (int) $student->id, 'read');
+        $result = (new tools_controller())->execute(
+            'moodle.getAssignments',
+            ['courseid' => $course->id],
+            (int) $student->id,
+            'read'
+        );
 
         $this->assertCount(2, $result);
         $this->assertSame('Task 1', $result[0]['name']);
@@ -128,8 +135,12 @@ final class tools_test extends \advanced_testcase {
         // Pro tools check the caller's native Moodle permissions (SEC-00): run as the admin.
         $this->setAdminUser();
         global $USER;
-        $result = (new tools_controller())->execute('moodle.enrollUser',
-            ['userid' => $target->id, 'courseid' => $course->id], (int) $USER->id, 'read write');
+        $result = (new tools_controller())->execute(
+            'moodle.enrollUser',
+            ['userid' => $target->id, 'courseid' => $course->id],
+            (int) $USER->id,
+            'read write'
+        );
 
         $this->assertTrue($result['enrolled'] ?? false, json_encode($result));
         $this->assertTrue(is_enrolled(\context_course::instance($course->id), $target->id));

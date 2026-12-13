@@ -1,12 +1,28 @@
 <?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
 /**
  * Generate a new AI Connect access token + AI agent prompt for the current user.
  *
  * @package    local_aiconnect
- * @copyright  2026 Goldt
+ * @copyright  2026 Goldt <https://github.com/chgold>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- bootstrap.php loads config.php (also when local/aiconnect is a symlink).
 require(__DIR__ . '/../bootstrap.php');
 
 use local_aiconnect\service\token_registry;
@@ -130,15 +146,15 @@ function local_aiconnect_build_schema_hint(array $tool, int $maxoptional = 3): s
 }
 
 $readtools = [
-    ['name' => 'moodle.getCourses',      'params' => 'limit=10',              'hint' => 'List courses the user is enrolled in'],
-    ['name' => 'moodle.getCourse',       'params' => 'course_id=COURSE_ID',   'hint' => 'Get course details'],
-    ['name' => 'moodle.getAssignments',  'params' => 'course_id=COURSE_ID',   'hint' => 'List assignments in a course'],
-    ['name' => 'moodle.getGrades',       'params' => 'course_id=COURSE_ID',   'hint' => 'Get grades for current user'],
-    ['name' => 'moodle.getUserProfile',  'params' => '',                      'hint' => 'Get current user profile'],
+    ['name' => 'moodle.getCourses', 'params' => 'limit=10', 'hint' => 'List courses the user is enrolled in'],
+    ['name' => 'moodle.getCourse', 'params' => 'course_id=COURSE_ID', 'hint' => 'Get course details'],
+    ['name' => 'moodle.getAssignments', 'params' => 'course_id=COURSE_ID', 'hint' => 'List assignments in a course'],
+    ['name' => 'moodle.getGrades', 'params' => 'course_id=COURSE_ID', 'hint' => 'Get grades for current user'],
+    ['name' => 'moodle.getUserProfile', 'params' => '', 'hint' => 'Get current user profile'],
 ];
 $writetools = [
-    ['name' => 'moodle.enrollUser',      'body' => '{"course_id":CID,"user_id":UID}', 'hint' => 'Enroll user (Pro)'],
-    ['name' => 'moodle.submitAssignment','body' => '{"assignment_id":AID,"text":"BODY"}', 'hint' => 'Submit assignment (Pro)'],
+    ['name' => 'moodle.enrollUser', 'body' => '{"course_id":CID,"user_id":UID}', 'hint' => 'Enroll user (Pro)'],
+    ['name' => 'moodle.submitAssignment', 'body' => '{"assignment_id":AID,"text":"BODY"}', 'hint' => 'Submit assignment (Pro)'],
     ['name' => 'moodle.gradeAssignment', 'body' => '{"submission_id":SID,"grade":85}', 'hint' => 'Grade submission (Pro)'],
 ];
 
@@ -224,21 +240,40 @@ $prompt = implode("\n", $lines);
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('mytokens_generate_title', 'local_aiconnect'));
 
-echo '<div class="alert alert-success"><strong>✅ Token created.</strong> Copy the prompt below — the tokens will not be shown again.</div>';
+echo $OUTPUT->notification(get_string('generate_created', 'local_aiconnect'), 'success', false);
+echo $OUTPUT->notification(get_string('generate_save_warning', 'local_aiconnect'), 'warning', false);
 
-echo '<div class="alert alert-warning"><strong>⚠️ Save this prompt now.</strong> '
-   . 'Access token valid for 1 hour, refresh token valid for 30 days. '
-   . 'Your AI agent will automatically use the refresh tool when access expires.</div>';
-
-echo '<button id="copy-btn" class="btn btn-success mb-3" type="button" '
-   . 'onclick="navigator.clipboard.writeText(document.getElementById(\'prompt\').textContent).then(function(){var b=document.getElementById(\'copy-btn\');var o=b.textContent;b.textContent=\'✓ Copied!\';setTimeout(function(){b.textContent=o;},1500);});">'
-   . '📋 Copy Full Prompt</button>';
-
-echo '<pre id="prompt" style="background:#0a0a0a;color:#cbd5e1;padding:18px;border-radius:8px;'
-   . 'word-break:break-all;white-space:pre-wrap;font-family:monospace;font-size:12px;max-height:600px;overflow-y:auto;">'
-   . s($prompt) . '</pre>';
+echo html_writer::tag(
+    'button',
+    get_string('info_copy_btn', 'local_aiconnect'),
+    ['type' => 'button', 'class' => 'btn btn-primary mb-3', 'id' => 'local-aiconnect-copy']
+);
+echo html_writer::tag('pre', s($prompt), ['class' => 'local-aiconnect-prompt', 'id' => 'local-aiconnect-prompt']);
 
 $back = new moodle_url('/local/aiconnect/mytokens.php', ['userid' => $userid]);
-echo '<a href="' . s($back->out(false)) . '" class="btn btn-secondary mt-3">← Back to My Tokens</a>';
+echo html_writer::link($back, get_string('generate_back', 'local_aiconnect'), ['class' => 'btn btn-secondary mt-3']);
+
+$copied = json_encode(get_string('info_copied', 'local_aiconnect'));
+$PAGE->requires->js_amd_inline(<<<JS
+(function(copied) {
+    var btn = document.getElementById('local-aiconnect-copy');
+    var txt = document.getElementById('local-aiconnect-prompt');
+    if (!btn || !txt) {
+        return;
+    }
+    btn.addEventListener('click', function() {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt.textContent).then(function() {
+                var orig = btn.textContent;
+                btn.textContent = copied;
+                setTimeout(function() {
+                    btn.textContent = orig;
+                }, 1500);
+            });
+        }
+    });
+})($copied);
+JS
+);
 
 echo $OUTPUT->footer();

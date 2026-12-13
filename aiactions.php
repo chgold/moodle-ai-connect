@@ -26,6 +26,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- bootstrap.php loads config.php (also when local/aiconnect is a symlink).
 require(__DIR__ . '/bootstrap.php');
 
 use local_aiconnect\local\confirmation;
@@ -71,7 +72,7 @@ if ($do !== '') {
     }
     require_sesskey();
     if ($do === 'confirm' && $id !== '') {
-        // "Approve and remember" (v2): for this time only / 1 hour / today / until I revoke it,
+        // The "Approve and remember" option (v2): for this time only / 1 hour / today / until I revoke it,
         // this tool / all hard-to-undo actions; optionally also the other waiting requests.
         $duration = optional_param('remember', 'once', PARAM_ALPHANUMEXT);
         $remember = null;
@@ -208,8 +209,8 @@ if ($id !== '') {
                     'mb-2'
                 );
                 $scopes = html_writer::div(
-                    html_writer::empty_tag('input', ['type' => 'radio', 'name' => 'scope', 'value' => 'tool', 'checked' => 'checked',
-                        'id' => 'aiconnect-scope-tool', 'class' => 'form-check-input'])
+                    html_writer::empty_tag('input', ['type' => 'radio', 'name' => 'scope', 'value' => 'tool',
+                        'checked' => 'checked', 'id' => 'aiconnect-scope-tool', 'class' => 'form-check-input'])
                     . html_writer::label(
                         get_string('aiactions_scope_tool', 'local_aiconnect', s($action->tool)),
                         'aiconnect-scope-tool',

@@ -26,14 +26,13 @@ namespace local_aiconnect;
 
 use local_aiconnect\lib\http;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
+ * Unit tests for oauth.
+ *
  * @covers \local_aiconnect\controller\oauth_controller
  * @covers \local_aiconnect\lib\http
  */
 final class oauth_test extends \advanced_testcase {
-
     /**
      * Default install seeds the canonical agent clients.
      */

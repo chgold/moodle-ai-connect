@@ -31,103 +31,7 @@ use local_aiconnect\module\module_registry;
 
 defined('MOODLE_INTERNAL') || die();
 
-/**
- * Fixture module: one always-gated tool, one conditional tool, one read tool.
- */
-final class confirm_fixture_module extends module_base {
-    /** @var string Module namespace. */
-    protected string $module_name = 'cfix';
-
-    /** @var int How many times the gated tool really ran. */
-    public static int $runs = 0;
-
-    /** @var array Arguments of the last real run. */
-    public static array $lastargs = [];
-
-    /**
-     * Register tools.
-     */
-    protected function register_tools(): void {
-        $this->register_tool('deleteThing', [
-            'description'    => 'Delete a thing',
-            'input_schema'   => ['type' => 'object', 'required' => ['thingid', 'confirm'], 'properties' => (object) [
-                'thingid' => ['type' => 'integer'],
-                'confirm' => ['type' => 'boolean'],
-            ]],
-            'required_scope' => 'write',
-            'confirmation'   => [
-                'required' => true,
-                'risk'     => 'destructive',
-                'summary'  => 'Delete thing #{thingid}',
-                'preview'  => 'preview_deleteThing',
-            ],
-        ]);
-        $this->register_tool('maybeDelete', [
-            'description'    => 'Delete only when hard=true',
-            'required_scope' => 'write',
-            'confirmation'   => [
-                'required' => static fn(array $args): bool => !empty($args['hard']),
-                'summary'  => 'Hard delete {thingid}',
-            ],
-        ]);
-        $this->register_tool('readThing', [
-            'description'    => 'Read',
-            'required_scope' => 'read',
-            'confirmation'   => 'required',
-        ]);
-    }
-
-    /**
-     * Preview: validates and returns the user's sentence + details.
-     *
-     * @param array $args Arguments.
-     * @param array $context Context.
-     * @return array
-     */
-    public function preview_deleteThing(array $args, array $context): array {
-        $id = $this->clean_required($args, 'thingid', PARAM_INT);
-        if ($id === 404) {
-            return $this->error('not_found', 'No such thing');
-        }
-        return ['summary' => 'Permanently delete thing <b>#' . $id . '</b>', 'details' => ['Its 3 files are removed too']];
-    }
-
-    /**
-     * The destructive tool.
-     *
-     * @param array $params Arguments.
-     * @param array $context Context.
-     * @return array
-     */
-    protected function execute_deleteThing(array $params, array $context = []): array {
-        self::$runs++;
-        self::$lastargs = $params;
-        return ['deleted' => (int) $params['thingid'], 'newpassword' => 'S3cret!'];
-    }
-
-    /**
-     * Conditional tool.
-     *
-     * @param array $params Arguments.
-     * @param array $context Context.
-     * @return array
-     */
-    protected function execute_maybeDelete(array $params, array $context = []): array {
-        self::$runs++;
-        return ['ok' => true];
-    }
-
-    /**
-     * Read tool (never gated).
-     *
-     * @param array $params Arguments.
-     * @param array $context Context.
-     * @return array
-     */
-    protected function execute_readThing(array $params, array $context = []): array {
-        return ['read' => true];
-    }
-}
+require_once(__DIR__ . '/fixtures/confirm_fixture_module.php');
 
 /**
  * Tests of the confirmation gate, the user decisions and the manifest declaration.
@@ -356,7 +260,7 @@ final class confirmation_test extends \advanced_testcase {
     }
 
     public function test_autonomy_grant(): void {
-        // v2 (2.3.0): only users with local/aiconnect:standinggrant may remember (managers by default).
+        // V2 (2.3.0): only users with local/aiconnect:standinggrant may remember (managers by default).
         $id = $this->call(['thingid' => 6])['envelope']['confirmation_id'];
         $out = confirmation::confirm($id, (int) $this->user->id, true, $this->registry);
         $this->assertTrue($out['ok']);
@@ -386,7 +290,7 @@ final class confirmation_test extends \advanced_testcase {
         $r = $this->call(['thingid' => 9]);
         $this->assertSame('confirmation_required', $r['error']);
         set_config('grants_kill_switch', 0, 'local_aiconnect');
-        // "Until revoked" switched off → the permanent grant stops at once.
+        // Setting "Until revoked" switched off → the permanent grant stops at once.
         set_config('grants_permanent', 0, 'local_aiconnect');
         $r = $this->call(['thingid' => 9]);
         $this->assertSame('confirmation_required', $r['error']);

@@ -35,6 +35,7 @@ define('NO_MOODLE_COOKIES', true);
 define('AJAX_SCRIPT', true);
 
 // Early auth gate — must run before Moodle init to prevent redirect-to-login.
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- Bearer check before Moodle starts, so an API call never gets a login redirect.
 (function () {
     $authheader = isset($_SERVER['HTTP_AUTHORIZATION']) ? $_SERVER['HTTP_AUTHORIZATION'] : '';
     if (strncmp($authheader, 'Bearer ', 7) !== 0) {
@@ -120,7 +121,8 @@ try {
             'message' => 'The grant code is unknown, used, expired or belongs to another user or connection.']);
     }
     header(grant_policy::HEADER_GRANT . ': ' . $made['token']);
-    header(grant_policy::HEADER_GRANT_EXPIRES . ': ' . ((int) $made['row']->expires > 0 ? gmdate('c', (int) $made['row']->expires) : 'never'));
+    $expires = (int) $made['row']->expires;
+    header(grant_policy::HEADER_GRANT_EXPIRES . ': ' . ($expires > 0 ? gmdate('c', $expires) : 'never'));
     echo json_encode(['success' => true, 'grant' => grant_manager::public_grant($made['row'])], JSON_UNESCAPED_SLASHES);
 } catch (\moodle_exception $e) {
     http::json_exit(400, ['error' => 'invalid_request', 'message' => $e->getMessage()]);

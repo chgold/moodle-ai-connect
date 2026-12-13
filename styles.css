@@ -1,0 +1,19 @@
+.path-local-aiconnect .local-aiconnect-url,
+.path-local-aiconnect .local-aiconnect-prompt {
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.path-local-aiconnect .local-aiconnect-prompt {
+    max-height: 520px;
+    overflow-y: auto;
+}
+
+.path-local-aiconnect .local-aiconnect-tools {
+    columns: 2;
+}
+
+.path-local-aiconnect .local-aiconnect-docs {
+    margin: 1.5rem 0;
+    text-align: center;
+}

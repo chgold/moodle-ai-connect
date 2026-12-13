@@ -25,6 +25,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- routes /v1/tools/{tool} to tools.php, which loads config.php.
 $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
 if (preg_match('#/v1/tools/([A-Za-z0-9_.\-]+)#', $path, $m)) {
     $_GET['tool'] = $m[1];
@@ -32,4 +33,4 @@ if (preg_match('#/v1/tools/([A-Za-z0-9_.\-]+)#', $path, $m)) {
     $_REQUEST['tool'] = $m[1];
 }
 
-require __DIR__ . '/../tools.php';
+require(__DIR__ . '/../tools.php');

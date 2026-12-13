@@ -26,14 +26,12 @@ namespace local_aiconnect\module;
 
 use local_aiconnect\local\activity_access;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Free Moodle tools: list courses, view assignments, grades, profile.
  */
 class core_module extends module_base {
     /** @var string Tool namespace prefix. */
-    protected string $module_name = 'moodle';
+    protected string $module_name = 'moodle'; // phpcs:ignore moodle.NamingConventions.ValidVariableName.MemberNameUnderscore
 
     /**
      * Register the six free read-scope tools.
@@ -94,7 +92,7 @@ class core_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Course summaries.
      */
-    protected function execute_getCourses(array $params, array $context = []): array {
+    protected function execute_getcourses(array $params, array $context = []): array {
         $userid = (int) ($context['userid'] ?? 0);
         $limit = $this->clean_optional($params, 'limit', PARAM_INT, 20);
         // SEC-25: enrol_get_users_courses() (not the _all_ variant) drops hidden
@@ -120,7 +118,7 @@ class core_module extends module_base {
      * @param array $context Request context.
      * @return array Course details.
      */
-    protected function execute_getCourse(array $params, array $context = []): array {
+    protected function execute_getcourse(array $params, array $context = []): array {
         $userid = (int) ($context['userid'] ?? 0);
         $courseid = $this->clean_required($params, 'courseid', PARAM_INT);
         // SEC-25: same rule as course/info.php — a hidden course (or one in a
@@ -142,7 +140,7 @@ class core_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Course summaries.
      */
-    protected function execute_getEnrollments(array $params, array $context = []): array {
+    protected function execute_getenrollments(array $params, array $context = []): array {
         $userid = (int) ($context['userid'] ?? 0);
         $courses = enrol_get_users_courses(
             $userid,
@@ -163,7 +161,7 @@ class core_module extends module_base {
      * @param array $context Request context.
      * @return array Assignment summaries.
      */
-    protected function execute_getAssignments(array $params, array $context = []): array {
+    protected function execute_getassignments(array $params, array $context = []): array {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/mod/assign/locallib.php');
         $userid = (int) ($context['userid'] ?? 0);
@@ -242,7 +240,7 @@ class core_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Grade items.
      */
-    protected function execute_getGrades(array $params, array $context = []): array {
+    protected function execute_getgrades(array $params, array $context = []): array {
         $userid   = (int) ($context['userid'] ?? 0);
         $courseid = (int) $this->clean_required($params, 'courseid', PARAM_INT);
 
@@ -272,7 +270,7 @@ class core_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Profile summary.
      */
-    protected function execute_getUserProfile(array $params, array $context = []): array {
+    protected function execute_getuserprofile(array $params, array $context = []): array {
         $userid = (int) ($context['userid'] ?? 0);
         $u = \core_user::get_user($userid, '*', MUST_EXIST);
         return [

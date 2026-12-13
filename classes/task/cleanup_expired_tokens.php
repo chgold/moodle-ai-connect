@@ -27,8 +27,6 @@ namespace local_aiconnect\task;
 use core\task\scheduled_task;
 use local_aiconnect\service\token_registry;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Daily cleanup of expired OAuth state and token registry.
  *

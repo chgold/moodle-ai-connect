@@ -27,8 +27,6 @@ namespace local_aiconnect\controller;
 use local_aiconnect\module\module_registry;
 use moodle_url;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Produces the JSON manifest published at /local/aiconnect/manifest.php.
  */
@@ -37,6 +35,8 @@ class manifest_controller {
     private module_registry $registry;
 
     /**
+     * Create the controller.
+     *
      * @param module_registry|null $registry Override (test seam); built fresh when null.
      */
     public function __construct(?module_registry $registry = null) {

@@ -27,6 +27,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- bootstrap.php loads config.php (also when local/aiconnect is a symlink).
 require(__DIR__ . '/../bootstrap.php');
 
 use local_aiconnect\service\token_registry;
@@ -87,7 +88,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $redirecturl = new moodle_url('/local/aiconnect/mytokens.php', [
         'userid' => $userid, 'filter' => $filter,
     ]);
-    redirect($redirecturl, get_string('mytokens_revoked_bulk_ok', 'local_aiconnect', $count), null, \core\output\notification::NOTIFY_SUCCESS);
+    redirect(
+        $redirecturl,
+        get_string('mytokens_revoked_bulk_ok', 'local_aiconnect', $count),
+        null,
+        \core\output\notification::NOTIFY_SUCCESS
+    );
 }
 
 // GET = confirmation form.

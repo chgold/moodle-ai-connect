@@ -18,7 +18,6 @@
  * Version metadata for local_aiconnect.
  *
  * @package    local_aiconnect
- * @category   plugin
  * @copyright  2026 Goldt <https://github.com/chgold>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
@@ -26,7 +25,9 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_aiconnect';
-$plugin->version      = 2026120910;
+$plugin->version   = 2026121300;
 $plugin->requires  = 2023100900;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '2.3.1';
+$plugin->release   = '2.3.2';
+// Branches this release was tested on (Moodle 4.4). See README "Compatibility".
+$plugin->supported = [404, 404];

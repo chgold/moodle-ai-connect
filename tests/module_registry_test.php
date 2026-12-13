@@ -29,42 +29,14 @@ use local_aiconnect\module\module_registry;
 
 defined('MOODLE_INTERNAL') || die();
 
-/**
- * Third-party extension fixture — provides an "extra.echo" tool.
- */
-final class extra_module_fixture extends module_base {
-
-    /** @var string Different namespace to prove side-by-side modules work. */
-    protected string $module_name = 'extra';
-
-    /**
-     * Register a single read tool.
-     */
-    protected function register_tools(): void {
-        $this->register_tool('echo', [
-            'description'    => 'Echoes input',
-            'input_schema'   => ['type' => 'object', 'properties' => ['msg' => ['type' => 'string']]],
-            'required_scope' => 'read',
-        ]);
-    }
-
-    /**
-     * Echo tool.
-     *
-     * @param array $params  Request body.
-     * @param array $context Request context.
-     * @return array Echoed message.
-     */
-    protected function execute_echo(array $params, array $context = []): array {
-        return ['msg' => $params['msg'] ?? ''];
-    }
-}
+require_once(__DIR__ . '/fixtures/extra_module_fixture.php');
 
 /**
+ * Unit tests for module registry.
+ *
  * @covers \local_aiconnect\module\module_registry
  */
 final class module_registry_test extends \advanced_testcase {
-
     /**
      * Reset extension callbacks between tests.
      */

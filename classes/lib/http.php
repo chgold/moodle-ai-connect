@@ -24,8 +24,6 @@
 
 namespace local_aiconnect\lib;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Stateless HTTP helpers for the JSON endpoints.
  */

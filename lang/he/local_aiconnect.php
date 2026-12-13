@@ -72,7 +72,7 @@ $string['confirmation_ttl_desc'] = 'כמה זמן פעולה מחכה לאישו
 $string['eventaiactionconfirmed'] = 'פעולת AI אושרה על ידי המשתמש';
 $string['eventaiactionrejected'] = 'פעולת AI נדחתה על ידי המשתמש';
 $string['eventaiactionrequested'] = 'פעולת AI מחכה לאישור';
-$string['pluginname'] = 'AI Connect';
+$string['pluginname'] = 'AI Connect for Moodle';
 $string['privacy:metadata:local_aiconnect_autonomy'] = 'הרשאות שמשתמש נתן ללקוח AI להריץ כלי אחד בלי לשאול.';
 $string['privacy:metadata:local_aiconnect_autonomy:userid'] = 'המשתמש שנתן את ההרשאה.';
 $string['privacy:metadata:local_aiconnect_conflog'] = 'היסטוריית שלבי האישור (בקשה, אישור, דחייה, ביצוע).';
@@ -90,7 +90,7 @@ $string['privacy:metadata:local_aiconnect_pending:timedecided'] = 'מתי המש
 $string['privacy:metadata:local_aiconnect_pending:tool'] = 'הכלי שהסוכן רצה להריץ.';
 $string['privacy:metadata:local_aiconnect_pending:userid'] = 'המשתמש שצריך לאשר.';
 
-// אישור משתמש גרסה 2 (2.3.0): הרשאות קבועות לאפליקציות AI + אפליקציות שחותמות על הבקשות.
+// User confirmation v2 (2.3.0): standing permissions for AI apps, and apps that sign their requests.
 $string['aiconnect:standinggrant'] = 'לאפשר לאפליקציות AI לפעול בלי לשאול (הרשאות AI קבועות)';
 $string['messageprovider:grantcreated'] = 'אפליקציית AI רשאית מעכשיו לפעול בשמך בלי לשאול';
 $string['eventgrantcreated'] = 'ניתנה הרשאת AI קבועה';

@@ -1,41 +1,61 @@
-# Goldnat AI Connect for Moodle (`local_aiconnect`)
+# AI Connect for Moodle (`local_aiconnect`)
 
-> Lets AI agents (Claude, ChatGPT, Gemini, Copilot, Grok, Perplexity, Meta AI,
-> DeepSeek, …) read your Moodle site over OAuth 2.0 + PKCE, **as the user who
-> approved them** and with that user's Moodle permissions. Tools are published
-> in a JSON manifest (the open [Servio](https://github.com/chgold/servio)
-> protocol), so no per-agent setup is needed.
+> Lets each user connect the AI assistant they already use (Claude, ChatGPT,
+> Gemini, Copilot, Grok, Perplexity, Meta AI, DeepSeek, …) to Moodle over
+> OAuth 2.0 + PKCE. The assistant works **as the user who approved it** and
+> with that user's Moodle permissions. Tools are published in a JSON manifest
+> (the open [Servio](https://github.com/chgold/servio) protocol), so no
+> per-assistant setup is needed.
 
 - **Component:** `local_aiconnect`
 - **Type:** local plugin
-- **Compatibility:** Moodle **4.3+** (`$plugin->requires = 2023100900`). Tested on Moodle 4.4 (MariaDB).
+- **Release:** `2.3.2` (`$plugin->version = 2026121300`)
 - **Maturity:** `MATURITY_STABLE`
-- **Release:** `2.2.6`
 - **License:** GNU GPL v3 or later (see `LICENSE`)
 - **Edition:** free. All tools in this plugin are **read-only**.
+- **Made by:** Goldnat (<https://goldnat.ai>). Not an official Moodle product.
 
 This plugin is the reverse of Moodle's built-in AI subsystem: it does not add
 AI features inside Moodle. It gives an external assistant, chosen by the user,
 controlled read access to Moodle.
 
+## Compatibility
+
+| | |
+|---|---|
+| Moodle | requires 4.3+ (`$plugin->requires = 2023100900`) |
+| Tested on | Moodle 4.4 with MariaDB 10.11 and PHP 8.3 (`$plugin->supported = [404, 404]`) |
+| Not tested yet | Moodle 4.5 LTS, Moodle 5.x, PostgreSQL, MySQL — `supported` is widened only after a test run on them |
+| PHP | 8.0+ (tested on 8.3) |
+
 ---
 
-## Tools (35, all `read` scope)
+## Tools (40, all `read` scope)
 
 Every call runs as the token owner and goes through Moodle's own capability
 and visibility checks (`require_login`-equivalent, `cm_info::uservisible`,
-module `:view` capabilities). A student's agent sees that student's courses
-and grades, not anyone else's.
+module `:view` capabilities). A student's assistant sees that student's
+courses and grades, not anyone else's.
 
 | Module | Tools |
 |--------|-------|
 | `moodle` (core, 6) | `getCourses`, `getCourse`, `getEnrollments`, `getAssignments`, `getGrades`, `getUserProfile` |
 | `content` (7) | `getCourseModules`, `getModuleContent`, `getCourseFiles`, `downloadCourseFile`, `getForumDiscussions`, `getForumPosts`, `searchForumPosts` |
+| `learning` (5) | `searchCourseContent`, `getBook`, `getLesson`, `getWiki`, `getGlossary` |
 | `bigbluebutton` (10) — only if `mod_bigbluebuttonbn` is installed | `listCourseMeetings`, `searchMeetings`, `getMeetingDetails`, `getMeetingStatus`, `getMeetingParticipants`, `getJoinUrl`, `getMeetingAttendanceReport`, `listRecordings`, `getRecordingDetails`, `getRecordingPlaybackUrl` |
 | `hvp` (12) — only if the H5P activity module (`mod_h5pactivity`) is enabled | `getContentByCourse`, `getContent`, `searchContent`, `getContentByType`, `listContentTypes`, `getContentParameters`, `getContentEmbedCode`, `getContentResults`, `getUserAttempts`, `getAttemptDetails`, `getCourseAnalytics`, `exportContent` |
 
 Tools that depend on a missing activity module are left out of the manifest
 entirely, and a direct call returns `424 Failed Dependency`.
+
+### Pages for users
+
+- **AI Connect for Moodle** (`/local/aiconnect/info.php`) — manifest URL, a
+  ready-to-paste connection prompt, and the list of tools this site offers.
+- **My AI Connect Tokens** — every connection of the user, with revoke.
+- **My AI permissions** — standing permissions the user gave an AI app.
+- **AI actions** — actions of the paid add-ons that change data wait here for
+  the user's confirmation.
 
 ### Paid add-ons (separate plugins, yearly licence)
 
@@ -43,9 +63,9 @@ Write tools live in separate plugins that require this one:
 
 | Plugin | Component | For |
 |--------|-----------|-----|
-| Goldnat AI Connect Teacher | `local_aiconnectteacher` | gradebook, assignments, enrolments, course content |
-| Goldnat AI Connect Student | `local_aiconnectstudent` | own deadlines, submissions, feedback, profile |
-| Goldnat AI Connect Admin | `local_aiconnectadmin` | site administration tasks |
+| AI Connect Teacher | `local_aiconnectteacher` | gradebook, assignments, enrolments, course content |
+| AI Connect Student | `local_aiconnectstudent` | own deadlines, submissions, feedback, profile |
+| AI Connect Admin | `local_aiconnectadmin` | site administration tasks |
 
 Details: <https://plugins.goldnat.ai/moodle>
 
@@ -53,17 +73,15 @@ Details: <https://plugins.goldnat.ai/moodle>
 
 ## Installation
 
-1. Copy or symlink the plugin into `local/aiconnect`:
+1. Install the ZIP from **Site administration → Plugins → Install plugins**,
+   or unpack it into `local/aiconnect` (the folder must be named `aiconnect`).
 
-   ```bash
-   ln -s /path/to/moodle-ai-connect /var/www/moodle/local/aiconnect
-   ```
+2. Visit **Site administration → Notifications** — Moodle runs
+   `db/install.xml` and `db/install.php`. No other steps; an "AI Connect for
+   Moodle" link appears in the top navigation bar for users who may connect.
 
-2. Visit `/admin/index.php` as a site administrator — Moodle picks up the
-   plugin and runs `db/install.xml`, `db/install.php` and `db/upgrade.php`
-   automatically.
-
-3. Configure under **Site administration → Plugins → Local plugins → AI Connect**.
+3. Optional settings under **Site administration → Plugins → Local plugins →
+   AI Connect for Moodle**.
 
    | Setting | Default | Notes |
    |---------|---------|-------|
@@ -82,8 +100,9 @@ Defined in `db/access.php`:
 | Capability | Default archetypes |
 |------------|--------------------|
 | `local/aiconnect:view` | user, student, teacher |
-| `local/aiconnect:use` | teacher, editingteacher, manager |
+| `local/aiconnect:use` | student, teacher, editingteacher, manager (held in a course is enough) |
 | `local/aiconnect:usepro` | editingteacher, manager |
+| `local/aiconnect:standinggrant` | manager — may give an AI app a standing permission instead of confirming each action |
 
 ---
 
@@ -93,10 +112,11 @@ Defined in `db/access.php`:
 |--------|-----|---------|
 | `GET`  | `/local/aiconnect/manifest.php` | Servio manifest (public) |
 | `GET`  | `/local/aiconnect/info.php` | Human-readable info & token generator |
-| `GET`/`POST` | `/local/aiconnect/oauth.php?action=authorize` | OAuth 2 consent |
+| `GET`/`POST` | `/local/aiconnect/oauth.php?action=authorize` | OAuth 2 consent (a normal Moodle page; approve posts back with `sesskey`) |
+| `POST` | `/local/aiconnect/oauth.php?action=deny` | Deny button of the consent page — issues nothing and never redirects |
 | `POST` | `/local/aiconnect/oauth.php?action=token` | Token grant |
 | `POST` | `/local/aiconnect/oauth.php?action=revoke` | RFC 7009 token revocation — no auth; `token` (access or refresh, revokes the whole pair) + optional `token_type_hint`; always 200, 400 only when `token` is missing. Advertised in the manifest as `auth.revocation_url` |
-| `POST` | `/local/aiconnect/oauth.php?action=generate_token` | Helper for logged-in admins |
+| `POST` | `/local/aiconnect/oauth.php?action=generate_token` | Connection prompt of the info page (logged-in user with `local/aiconnect:use`, `sesskey`) |
 | `POST` | `/local/aiconnect/v1/tools/{tool}` | Execute a tool |
 | `POST` | `/local/aiconnect/tools.php` | Same, with `?tool=` query parameter |
 | `GET`  | `/local/aiconnect/confirmations.php?id={confirmation_id}` | Status (and, once, the result) of an action waiting for the user — Bearer token of the same user |
@@ -193,7 +213,7 @@ rate-limit rows.
 
 | Concern | Implementation |
 |---------|----------------|
-| Bootstrap | `require(__DIR__ . '/../../config.php')` — portable, no hardcoded paths |
+| Bootstrap | `bootstrap.php` loads Moodle's `config.php` (also when the plugin folder is a symlink). It does not call `require_login()`: user pages do that themselves, the API authenticates the Bearer token |
 | OAuth flow | Authorization-code + **mandatory PKCE S256** (RFC 7636) |
 | CSRF | `require_sesskey()` on every POST that mutates Moodle state |
 | Token format | `bin2hex(random_bytes(32))` (256-bit entropy) |
@@ -205,7 +225,7 @@ rate-limit rows.
 | Write tools (add-ons) | Refused unless the token scope contains `write`; a tool without a declared scope is treated as `write` (fail-closed) |
 | Permission ceiling (SEC-00) | Security: H5P / BigBlueButton tools return only what the user sees natively — hidden/restricted activities filtered (`cm_info::uservisible`), attempts own-only without `mod/h5pactivity:reviewattempts`, BBB attendance needs course report capability, join honours `:join`, groups and opening/closing time (2.2.2) |
 | Privacy | `\local_aiconnect\privacy\provider` declares, exports and deletes every table with personal data: codes, tokens, rate-limit counters, the token registry (incl. IP address and user agent) and the block list (2.2.5) |
-| External services | None, unless a paid add-on licence key is entered: then the key and the site URL are checked against `goldnat.ai`. No user data leaves the site |
+| External services | Data goes only to the AI assistant the user approved, and only when it calls a tool. If a paid add-on licence key is entered, the key, the site host name and the plugin version are checked against `goldnat.ai` once a day through Moodle's `\curl` class (proxy + curl security settings apply, 10 s timeout, no redirects, 64 KB cap). No user data is sent. Both are declared in the Privacy API |
 | User confirmation (2.2.7) | Destructive tools of the add-ons (`confirmation` in the manifest) answer HTTP 202 `confirmation_required` and run only after the token's owner confirms on **AI actions** — bound to user + tool + SHA-256 of the arguments + client, 15-minute expiry, single use, executed once as that user; re-sending with `confirmation_id` only reports. Flow `user-confirm-v1` (Servio §6.5) |
 | Cleanup | Daily scheduled task purges expired tokens & codes |
 | Uninstall | `db/uninstall.php` drops every plugin table cleanly |
@@ -218,8 +238,11 @@ rate-limit rows.
 # Lint
 find . -name '*.php' -not -path './.git/*' -exec php -l {} \;
 
-# PHPCS (Moodle coding style)
+# PHPCS (Moodle coding style, moodlehq/moodle-cs)
 phpcs --standard=moodle local/aiconnect
+
+# Full check as in CI (.github/workflows/moodle-plugin-ci.yml)
+moodle-plugin-ci phpcs --max-warnings 0 local/aiconnect
 
 # PHPUnit
 cd /path/to/moodle

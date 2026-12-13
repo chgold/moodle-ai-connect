@@ -26,8 +26,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Run the upgrade steps for local_aiconnect.
  *
@@ -249,7 +247,7 @@ function xmldb_local_aiconnect_upgrade(int $oldversion): bool {
             }
         }
 
-        // v1 "let this agent run this tool without asking" rows become token-less tool grants
+        // Version 1 "let this agent run this tool without asking" rows become token-less tool grants
         // "until I remove it". They are honoured only for users who hold the new capability
         // local/aiconnect:standinggrant (manager archetype by default) — everybody else
         // confirms every action one by one again, which is safe (nothing runs unasked).
@@ -280,7 +278,7 @@ function xmldb_local_aiconnect_upgrade(int $oldversion): bool {
         }
         \local_aiconnect\local\grant_policy::site_key();
 
-        // goldnat's own OAuth client (owner decision 2026-12-08): goldnat prefers a client named
+        // Goldnat's own OAuth client (owner decision 2026-12-08): goldnat prefers a client named
         // 'goldnat'; webmcp-master stays for existing connections.
         if (!$DB->record_exists('local_aiconnect_clients', ['client_id' => 'goldnat'])) {
             $DB->insert_record('local_aiconnect_clients', (object) [

@@ -1,0 +1,12 @@
+# Development-only files: left out of `git archive` / GitHub ZIP downloads.
+# The release ZIP is built by Goldnat's packager with the same exclusions.
+/.github export-ignore
+/.gitattributes export-ignore
+/AGENTS.md export-ignore
+/phpcs.xml export-ignore
+/bin export-ignore
+/cli export-ignore
+/dist export-ignore
+/docs export-ignore
+/lang/he export-ignore
+/tests/regression export-ignore

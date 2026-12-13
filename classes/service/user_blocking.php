@@ -28,8 +28,6 @@
 
 namespace local_aiconnect\service;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Static helpers for managing the AI Connect user-block list.
  */

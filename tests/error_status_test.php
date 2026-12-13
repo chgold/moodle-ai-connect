@@ -27,23 +27,26 @@ namespace local_aiconnect;
 use local_aiconnect\module\module_base;
 use local_aiconnect\module\module_registry;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
+ * Unit tests for error status.
+ *
  * @covers \local_aiconnect\module\module_base
  * @covers \local_aiconnect\module\module_registry
  */
 final class error_status_test extends \advanced_testcase {
     public function test_status_for_error_codes(): void {
-        foreach (['forbidden', 'no_permission', 'nopermission', 'permission_denied', 'access_denied', 'group_denied',
-                'unenrol_not_allowed', 'tool_not_allowed'] as $code) {
+        foreach (
+            ['forbidden', 'no_permission', 'nopermission', 'permission_denied', 'access_denied', 'group_denied',
+                'unenrol_not_allowed', 'tool_not_allowed'] as $code
+        ) {
             $this->assertSame(403, module_base::status_for_error($code), $code);
         }
         foreach (['not_found', 'assign_not_found', 'context_not_found', 'user_not_found', 'category_not_found'] as $code) {
             $this->assertSame(404, module_base::status_for_error($code), $code);
         }
         $this->assertSame(401, module_base::status_for_error('unauthorized'));
-        foreach (['tool_error', 'invalid_parameter', 'no_fields', 'update_failed', 'file_too_large', 'feedback_disabled'] as $code) {
+        $codes = ['tool_error', 'invalid_parameter', 'no_fields', 'update_failed', 'file_too_large', 'feedback_disabled'];
+        foreach ($codes as $code) {
             $this->assertNull(module_base::status_for_error($code), $code);
         }
         // An explicit status is never overwritten; other answers are unchanged.
@@ -62,9 +65,13 @@ final class error_status_test extends \advanced_testcase {
         $this->assertSame(['not_found', 404], [$r['error'], $r['statusCode']]);
         $r = module_base::exception_refusal(new \moodle_exception('invalidcourseid'));
         $this->assertSame(['not_found', 404, 'invalidcourseid'], [$r['error'], $r['statusCode'], $r['reason']]);
-        $r = module_base::exception_refusal(new \moodle_exception('generalexceptionmessage', 'error', '', 'Discussion 7 not found'));
+        $r = module_base::exception_refusal(
+            new \moodle_exception('generalexceptionmessage', 'error', '', 'Discussion 7 not found')
+        );
         $this->assertSame(404, $r['statusCode']);
-        $this->assertNull(module_base::exception_refusal(new \moodle_exception('generalexceptionmessage', 'error', '', 'Disk full')));
+        $this->assertNull(module_base::exception_refusal(
+            new \moodle_exception('generalexceptionmessage', 'error', '', 'Disk full')
+        ));
         $this->assertNull(module_base::exception_refusal(new \coding_exception('bug')));
     }
 
@@ -79,8 +86,11 @@ final class error_status_test extends \advanced_testcase {
         $page = $gen->create_module('page', ['course' => $other->id]);
         $this->setUser($student);
         $registry = new module_registry();
-        $call = fn(string $tool, array $args) => $registry->execute($tool, $args,
-            ['userid' => (int) $student->id, 'scope' => 'read', 'clientid' => 'claude-ai']);
+        $call = fn(string $tool, array $args) => $registry->execute(
+            $tool,
+            $args,
+            ['userid' => (int) $student->id, 'scope' => 'read', 'clientid' => 'claude-ai']
+        );
 
         // Own course: allowed.
         $r = $call('moodle.getCourse', ['courseid' => $mine->id]);

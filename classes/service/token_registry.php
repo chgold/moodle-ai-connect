@@ -32,8 +32,6 @@
 
 namespace local_aiconnect\service;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Static helpers for writing/reading the token registry audit table.
  *

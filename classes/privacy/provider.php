@@ -51,8 +51,8 @@ use context_system;
  */
 class provider implements
     \core_privacy\local\metadata\provider,
-    \core_privacy\local\request\plugin\provider,
-    \core_privacy\local\request\core_userlist_provider {
+    \core_privacy\local\request\core_userlist_provider,
+    \core_privacy\local\request\plugin\provider {
     /**
      * Describe the tables that store personal data.
      *
@@ -129,6 +129,26 @@ class provider implements
             'ip'          => 'privacy:metadata:local_aiconnect_conflog:ip',
             'timecreated' => 'privacy:metadata:local_aiconnect_pending:timecreated',
         ], 'privacy:metadata:local_aiconnect_conflog');
+
+        // The AI assistant the user connected: it receives, at its own request and only with the
+        // user's own Moodle permissions, the data of the tools it calls.
+        $collection->add_external_location_link('aiassistant', [
+            'userid'      => 'privacy:metadata:aiassistant:userid',
+            'fullname'    => 'privacy:metadata:aiassistant:fullname',
+            'email'       => 'privacy:metadata:aiassistant:email',
+            'courses'     => 'privacy:metadata:aiassistant:courses',
+            'grades'      => 'privacy:metadata:aiassistant:grades',
+            'assignments' => 'privacy:metadata:aiassistant:assignments',
+            'forumposts'  => 'privacy:metadata:aiassistant:forumposts',
+            'files'       => 'privacy:metadata:aiassistant:files',
+        ], 'privacy:metadata:aiassistant');
+
+        // Licence check of a paid add-on (only when a licence key was entered): no user data.
+        $collection->add_external_location_link('goldnatlicence', [
+            'licensekey' => 'privacy:metadata:goldnatlicence:licensekey',
+            'domain'     => 'privacy:metadata:goldnatlicence:domain',
+            'version'    => 'privacy:metadata:goldnatlicence:version',
+        ], 'privacy:metadata:goldnatlicence');
 
         return $collection;
     }

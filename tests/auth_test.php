@@ -24,13 +24,12 @@
 
 namespace local_aiconnect;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
+ * Unit tests for auth.
+ *
  * @covers \local_aiconnect\middleware\auth_middleware
  */
 final class auth_test extends \advanced_testcase {
-
     /**
      * Insert a token row and assert it is fetched back as the active access token.
      */
@@ -50,8 +49,10 @@ final class auth_test extends \advanced_testcase {
             'timecreated' => time(),
         ]);
 
-        $rec = $DB->get_record('local_aiconnect_tokens',
-            ['token' => $token, 'tokentype' => 'access', 'revoked' => 0]);
+        $rec = $DB->get_record(
+            'local_aiconnect_tokens',
+            ['token' => $token, 'tokentype' => 'access', 'revoked' => 0]
+        );
         $this->assertNotFalse($rec);
         $this->assertSame(42, (int) $rec->userid);
     }
@@ -75,8 +76,10 @@ final class auth_test extends \advanced_testcase {
             'timecreated' => time(),
         ]);
 
-        $rec = $DB->get_record('local_aiconnect_tokens',
-            ['token' => $token, 'tokentype' => 'access', 'revoked' => 0]);
+        $rec = $DB->get_record(
+            'local_aiconnect_tokens',
+            ['token' => $token, 'tokentype' => 'access', 'revoked' => 0]
+        );
         $this->assertFalse($rec);
     }
 
@@ -99,8 +102,10 @@ final class auth_test extends \advanced_testcase {
             'timecreated' => time() - 7200,
         ]);
 
-        $rec = $DB->get_record('local_aiconnect_tokens',
-            ['token' => $token, 'tokentype' => 'access', 'revoked' => 0]);
+        $rec = $DB->get_record(
+            'local_aiconnect_tokens',
+            ['token' => $token, 'tokentype' => 'access', 'revoked' => 0]
+        );
         $this->assertTrue(time() > (int) $rec->expiry);
     }
 }

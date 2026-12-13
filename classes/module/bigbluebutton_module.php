@@ -26,12 +26,19 @@ namespace local_aiconnect\module;
 
 use local_aiconnect\local\activity_access;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * BigBlueButton tools (mod_bigbluebuttonbn): meetings, join links, attendance and recordings.
+ *
+ * Shown only when mod_bigbluebuttonbn is installed; every tool applies the activity's own
+ * visibility, group and capability checks.
+ */
 class bigbluebutton_module extends module_base {
     /** @var string Tool namespace prefix. */
-    protected string $module_name = 'bigbluebutton';
+    protected string $module_name = 'bigbluebutton'; // phpcs:ignore moodle.NamingConventions.ValidVariableName.MemberNameUnderscore
 
+    /**
+     * Register the tools of this module.
+     */
     protected function register_tools(): void {
         $cap = 'mod_bigbluebuttonbn';
 
@@ -84,7 +91,8 @@ class bigbluebutton_module extends module_base {
                 . 'Give bigbluebuttonbnid (the id returned by listCourseMeetings / searchMeetings) or cmid.',
             'input_schema'        => ['type' => 'object',
                 'properties' => [
-                    'bigbluebuttonbnid' => ['type' => 'integer', 'description' => 'BigBlueButton activity id (the "id" in listCourseMeetings)'],
+                    'bigbluebuttonbnid' => ['type' => 'integer',
+                        'description' => 'BigBlueButton activity id (the "id" in listCourseMeetings)'],
                     'cmid' => ['type' => 'integer', 'description' => 'Course module id (the "cmid" in listCourseMeetings)'],
                     'groupid' => ['type' => 'integer'],
                 ]],
@@ -164,7 +172,12 @@ class bigbluebutton_module extends module_base {
         ) {
             $allowed = groups_get_activity_allowed_groups($cm, $userid);
             if (!$allowed) {
-                throw new \moodle_exception('nopermissions', 'error', '', 'join: you are not a member of any group of this activity');
+                throw new \moodle_exception(
+                    'nopermissions',
+                    'error',
+                    '',
+                    'join: you are not a member of any group of this activity'
+                );
             }
             $groupid = (int) reset($allowed)->id;
         }
@@ -174,7 +187,14 @@ class bigbluebutton_module extends module_base {
         return $groupid;
     }
 
-    protected function execute_listCourseMeetings(array $params, array $context = []): array {
+    /**
+     * Tool listCourseMeetings: list the BigBlueButton meeting activities in a course.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_listcoursemeetings(array $params, array $context = []): array {
         global $DB;
         $courseid = $this->clean_required($params, 'courseid', PARAM_INT);
         $userid = (int) ($context['userid'] ?? 0);
@@ -201,7 +221,14 @@ class bigbluebutton_module extends module_base {
         ], $rows));
     }
 
-    protected function execute_searchMeetings(array $params, array $context = []): array {
+    /**
+     * Tool searchMeetings: search BigBlueButton meetings by name (optionally within a course).
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_searchmeetings(array $params, array $context = []): array {
         global $DB;
         $search = $this->clean_required($params, 'search', PARAM_TEXT);
         $courseid = (int) $this->clean_optional($params, 'courseid', PARAM_INT, 0);
@@ -225,7 +252,8 @@ class bigbluebutton_module extends module_base {
             if (!isset($visiblebycourse[$cid][(int) $r->id])) {
                 continue;
             }
-            $out[] = ['id' => (int) $r->id, 'cmid' => (int) $visiblebycourse[$cid][(int) $r->id]->id, 'name' => $r->name, 'course' => $cid];
+            $out[] = ['id' => (int) $r->id, 'cmid' => (int) $visiblebycourse[$cid][(int) $r->id]->id,
+                'name' => $r->name, 'course' => $cid];
             if (count($out) >= $limit) {
                 break;
             }
@@ -234,7 +262,14 @@ class bigbluebutton_module extends module_base {
         return $out;
     }
 
-    protected function execute_getMeetingDetails(array $params, array $context = []): array {
+    /**
+     * Tool getMeetingDetails: get the configuration of a BigBlueButton meeting activity.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getmeetingdetails(array $params, array $context = []): array {
         global $DB;
         $bbbid = $this->clean_required($params, 'bigbluebuttonbnid', PARAM_INT);
         $instance = $this->instance_for($bbbid, (int) ($context['userid'] ?? 0));
@@ -253,7 +288,15 @@ class bigbluebutton_module extends module_base {
         ];
     }
 
-    protected function execute_getMeetingStatus(array $params, array $context = []): array {
+    /**
+     * Tool getMeetingStatus: get the live running status of a BigBlueButton meeting (requires a configured
+     * BBB server).
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getmeetingstatus(array $params, array $context = []): array {
         $bbbid = $this->clean_required($params, 'bigbluebuttonbnid', PARAM_INT);
         $groupid = (int) $this->clean_optional($params, 'groupid', PARAM_INT, 0);
         $userid = (int) ($context['userid'] ?? 0);
@@ -272,7 +315,14 @@ class bigbluebutton_module extends module_base {
         }
     }
 
-    protected function execute_getMeetingParticipants(array $params, array $context = []): array {
+    /**
+     * Tool getMeetingParticipants: list current participants of a live BigBlueButton meeting.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getmeetingparticipants(array $params, array $context = []): array {
         $bbbid = $this->clean_required($params, 'bigbluebuttonbnid', PARAM_INT);
         $groupid = (int) $this->clean_optional($params, 'groupid', PARAM_INT, 0);
         $userid = (int) ($context['userid'] ?? 0);
@@ -302,8 +352,12 @@ class bigbluebutton_module extends module_base {
      * The URL returned is Moodle's own bbb_view.php?action=join entry point, so the
      * wait-for-moderator rule, user limit, join logging and the BBB checksum are all
      * applied by Moodle at click time; no BBB server secret is exposed to the agent.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
      */
-    protected function execute_getJoinUrl(array $params, array $context = []): array {
+    protected function execute_getjoinurl(array $params, array $context = []): array {
         $groupid = (int) $this->clean_optional($params, 'groupid', PARAM_INT, 0);
         $userid = (int) ($context['userid'] ?? 0);
         $bbbid = (int) $this->clean_optional($params, 'bigbluebuttonbnid', PARAM_INT, 0);
@@ -319,7 +373,12 @@ class bigbluebutton_module extends module_base {
         }
         $instance = \mod_bigbluebuttonbn\instance::get_from_cmid($cmid);
         if (!$instance) {
-            throw new \moodle_exception('generalexceptionmessage', 'error', '', "BigBlueButton activity course module {$cmid} not found");
+            throw new \moodle_exception(
+                'generalexceptionmessage',
+                'error',
+                '',
+                "BigBlueButton activity course module {$cmid} not found"
+            );
         }
         $groupid = $this->resolve_group($instance, $groupid, $userid);
         $instance->set_group_id($groupid);
@@ -328,7 +387,8 @@ class bigbluebutton_module extends module_base {
             return ['error' => 'forbidden', 'statusCode' => 403, 'message' => 'You may not join this BigBlueButton meeting.'];
         }
         if ($instance->before_start_time()) {
-            return ['error' => 'meeting_not_open', 'statusCode' => 409, 'message' => 'This BigBlueButton meeting has not opened yet.',
+            return ['error' => 'meeting_not_open', 'statusCode' => 409,
+                'message' => 'This BigBlueButton meeting has not opened yet.',
                 'openingtime' => (int) $instance->get_instance_var('openingtime')];
         }
         if ($instance->has_ended()) {
@@ -348,8 +408,12 @@ class bigbluebutton_module extends module_base {
      * the course participation / logs reports, so we require the same capability as
      * those (report/participation:view or report/log:view in the course context) and
      * respect separate groups. Everyone else is refused.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
      */
-    protected function execute_getMeetingAttendanceReport(array $params, array $context = []): array {
+    protected function execute_getmeetingattendancereport(array $params, array $context = []): array {
         global $DB;
         $bbbid = $this->clean_required($params, 'bigbluebuttonbnid', PARAM_INT);
         $limit = max(1, (int) $this->clean_optional($params, 'limit', PARAM_INT, 100));
@@ -436,7 +500,14 @@ class bigbluebutton_module extends module_base {
         return ['error' => 'not_found', 'statusCode' => 404, 'message' => "Recording {$recordingid} not found in this activity."];
     }
 
-    protected function execute_listRecordings(array $params, array $context = []): array {
+    /**
+     * Tool listRecordings: list recordings of a BigBlueButton meeting.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_listrecordings(array $params, array $context = []): array {
         global $DB;
         $bbbid = $this->clean_required($params, 'bigbluebuttonbnid', PARAM_INT);
         $userid = (int) ($context['userid'] ?? 0);
@@ -457,7 +528,14 @@ class bigbluebutton_module extends module_base {
         ], $rows));
     }
 
-    protected function execute_getRecordingDetails(array $params, array $context = []): array {
+    /**
+     * Tool getRecordingDetails: get metadata for a single BigBlueButton recording.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getrecordingdetails(array $params, array $context = []): array {
         $bbbid = $this->clean_required($params, 'bigbluebuttonbnid', PARAM_INT);
         $recordingid = $this->clean_required($params, 'recordingid', PARAM_TEXT);
         $userid = (int) ($context['userid'] ?? 0);
@@ -471,11 +549,19 @@ class bigbluebutton_module extends module_base {
             'imported'    => (bool) $r->imported,
             'headless'    => (bool) $r->headless,
             'timecreated' => (int) $r->timecreated,
-            'note'        => 'Recording title/playback metadata is served live from the BigBlueButton server; use getRecordingPlaybackUrl.',
+            'note'        => 'Recording title/playback metadata is served live from the BigBlueButton server; '
+                . 'use getRecordingPlaybackUrl.',
         ];
     }
 
-    protected function execute_getRecordingPlaybackUrl(array $params, array $context = []): array {
+    /**
+     * Tool getRecordingPlaybackUrl: get the playback URL(s) for a BigBlueButton recording.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getrecordingplaybackurl(array $params, array $context = []): array {
         $bbbid = $this->clean_required($params, 'bigbluebuttonbnid', PARAM_INT);
         $recordingid = $this->clean_required($params, 'recordingid', PARAM_TEXT);
         $userid = (int) ($context['userid'] ?? 0);

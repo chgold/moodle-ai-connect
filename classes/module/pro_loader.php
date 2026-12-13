@@ -24,15 +24,14 @@
 
 namespace local_aiconnect\module;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Discovers and registers separate Pro plugins' tool modules.
  *
  * Mirrors the WordPress/XenForo/Ghost model: Pro tool-sets live in separate
  * plugins (local_aiconnectteacher, local_aiconnectstudent, ...) and are loaded
  * into the core registry only when each such plugin is installed AND its own
- * license is valid (or, on a marked test server, AICONNECT_EDITION=pro + AICONNECT_TEST_SERVER=1). Multi-Pro: any subset of known Pro plugins can be
+ * license is valid (or, on a marked test server, AICONNECT_EDITION=pro +
+ * AICONNECT_TEST_SERVER=1). Multi-Pro: any subset of known Pro plugins can be
  * installed side-by-side; only those with class_exists() succeed load.
  */
 class pro_loader {
@@ -92,13 +91,13 @@ class pro_loader {
      * @return int Count of Pro modules actually registered.
      */
     public static function load(module_registry $registry): int {
-        $env_pro = self::env_pro();
+        $envpro = self::env_pro();
         $loaded = 0;
         foreach (self::PRO_MODULES as $mod) {
             if (!class_exists($mod['class'])) {
                 continue;
             }
-            if (!$env_pro && !license_client::is_valid_for($mod['component'], $mod['slug'])) {
+            if (!$envpro && !license_client::is_valid_for($mod['component'], $mod['slug'])) {
                 continue;
             }
             $registry->register(new $mod['class']());

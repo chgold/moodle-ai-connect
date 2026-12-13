@@ -30,8 +30,6 @@ use local_aiconnect\local\connect_access;
 use local_aiconnect\service\token_registry;
 use moodle_url;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Implements OAuth2 authorize / token / revoke endpoints.
  *
@@ -73,12 +71,24 @@ class oauth_controller {
         return bin2hex(random_bytes(32));
     }
 
+    /**
+     * Loose form of a client id for lookups ("Claude-AI", "claude_ai" and "claude" are the same client).
+     *
+     * @param string $clientid Client id as sent by the agent.
+     * @return string Lower case id without separators and without a trailing "ai".
+     */
     private static function normalize_client_id(string $clientid): string {
         $lower = strtolower($clientid);
         $stripped = preg_replace('/[-_]ai$/', '', $lower);
         return preg_replace('/[-_]/', '', $stripped);
     }
 
+    /**
+     * Find a registered client by exact id, then by its normalised form.
+     *
+     * @param string $clientid Client id as sent by the agent.
+     * @return \stdClass|null Row of local_aiconnect_clients, or null when unknown.
+     */
     private function find_client(string $clientid): ?\stdClass {
         global $DB;
         $exact = $DB->get_record('local_aiconnect_clients', ['client_id' => $clientid]);
@@ -161,7 +171,8 @@ class oauth_controller {
             }
 
             $dest = ($redirecturi !== '' && $redirecturi !== 'urn:ietf:wg:oauth:2.0:oob')
-                ? $redirecturi . (str_contains($redirecturi, '?') ? '&' : '?') . http_build_query(['code' => $code, 'state' => $state])
+                ? $redirecturi . (str_contains($redirecturi, '?') ? '&' : '?')
+                    . http_build_query(['code' => $code, 'state' => $state])
                 : new moodle_url('/local/aiconnect/oauth.php', [
                     'action' => 'callback', 'code' => $code, 'state' => $state,
                 ]);
@@ -169,62 +180,124 @@ class oauth_controller {
             return;
         }
 
-        $client = $matched;
-        echo $this->render_consent($client->client_name, $scope, $clientid, $challenge, $redirecturi, $state);
+        echo $this->render_consent($matched, $scope, $clientid, $challenge, $redirecturi, $state);
     }
 
     /**
-     * Render the user-facing consent screen.
+     * Name of a client as people know it ("Claude", not the stored identifier "claude").
      *
-     * @param string $name        Display name of the requesting client.
-     * @param string $scope       Requested scopes.
-     * @param string $clientid    Client identifier.
-     * @param string $challenge   PKCE code_challenge.
-     * @param string $redirecturi Redirect URI to forward to on approval.
-     * @param string $state       Opaque state from the client.
+     * @param \stdClass $client Row of local_aiconnect_clients.
+     * @return string
+     */
+    public static function client_display_name(\stdClass $client): string {
+        $known = [
+            'claude' => 'Claude', 'chatgpt' => 'ChatGPT', 'gemini' => 'Gemini', 'grok' => 'Grok',
+            'copilot' => 'Copilot', 'perplexity' => 'Perplexity', 'metaai' => 'Meta AI', 'deepseek' => 'DeepSeek',
+            'goldnat' => 'goldnat.ai', 'webmcp-master' => 'goldnat.ai',
+        ];
+        $id = (string) ($client->client_id ?? '');
+        if (isset($known[$id])) {
+            return $known[$id];
+        }
+        $name = trim((string) ($client->client_name ?? ''));
+        return $name !== '' ? $name : $id;
+    }
+
+    /**
+     * Set up $PAGE for the consent and deny screens (a normal Moodle page in the site theme).
+     *
+     * @param string $action The oauth.php action the page belongs to.
+     */
+    private function setup_page(string $action): void {
+        global $PAGE;
+        $PAGE->set_context(\context_system::instance());
+        $PAGE->set_url(new moodle_url('/local/aiconnect/oauth.php', ['action' => $action]));
+        $PAGE->set_pagelayout('login');
+        $PAGE->set_title(get_string('consent_title', 'local_aiconnect'));
+        $PAGE->set_heading(get_string('pluginname', 'local_aiconnect'));
+    }
+
+    /**
+     * Render the user-facing consent screen inside a normal Moodle page.
+     *
+     * The approve form posts back to the authorize endpoint with the same parameters and the
+     * session key; the deny form posts to the deny endpoint, which never redirects.
+     *
+     * @param \stdClass $client      Client row.
+     * @param string    $scope       Requested scopes.
+     * @param string    $clientid    Client identifier.
+     * @param string    $challenge   PKCE code_challenge.
+     * @param string    $redirecturi Redirect URI to forward to on approval.
+     * @param string    $state       Opaque state from the client.
      * @return string Rendered HTML page.
      */
     private function render_consent(
-        string $name,
+        \stdClass $client,
         string $scope,
         string $clientid,
         string $challenge,
         string $redirecturi,
         string $state
     ): string {
-        global $CFG;
-        $sesskey = sesskey();
-        $action = $CFG->wwwroot . '/local/aiconnect/oauth.php?action=authorize';
-        $deny = $CFG->wwwroot . '/local/aiconnect/oauth.php?action=deny';
-        $sname = s($name);
-        $sscope = s($scope);
-        $scid = s($clientid);
-        $sch = s($challenge);
-        $sru = s($redirecturi);
-        $sst = s($state);
-        return <<<HTML
-<!DOCTYPE html><html><head><meta charset="utf-8"><title>AI Connect Authorization</title>
-<style>body{font-family:sans-serif;max-width:500px;margin:80px auto;padding:20px}
-.btn{padding:10px 20px;border:none;border-radius:4px;cursor:pointer;font-size:15px}
-.approve{background:#4CAF50;color:#fff}.deny{background:#f44336;color:#fff;margin-left:8px}</style></head><body>
-<h2>AI Connect Authorization</h2>
-<p>The agent <strong>$sname</strong> is requesting access.</p>
-<p>Scopes: <strong>$sscope</strong></p>
-<form method="POST" action="$action">
-<input type="hidden" name="sesskey" value="$sesskey">
-<input type="hidden" name="client_id" value="$scid">
-<input type="hidden" name="code_challenge" value="$sch">
-<input type="hidden" name="redirect_uri" value="$sru">
-<input type="hidden" name="scope" value="$sscope">
-<input type="hidden" name="state" value="$sst">
-<input type="hidden" name="approved" value="true">
-<button type="submit" class="btn approve">Approve</button>
-</form>
-<form method="POST" action="$deny" style="display:inline">
-<input type="hidden" name="sesskey" value="$sesskey">
-<button type="submit" class="btn deny">Deny</button>
-</form></body></html>
-HTML;
+        global $OUTPUT, $USER;
+        $this->setup_page('authorize');
+
+        $name = self::client_display_name($client);
+        $hidden = [
+            'sesskey' => sesskey(), 'client_id' => $clientid, 'code_challenge' => $challenge,
+            'code_challenge_method' => 'S256', 'redirect_uri' => $redirecturi, 'scope' => $scope,
+            'state' => $state, 'approved' => 'true',
+        ];
+        $approve = \html_writer::start_tag('form', ['method' => 'post', 'class' => 'd-inline',
+            'action' => (new moodle_url('/local/aiconnect/oauth.php', ['action' => 'authorize']))->out(false)]);
+        foreach ($hidden as $field => $value) {
+            $approve .= \html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $field, 'value' => $value]);
+        }
+        $approve .= \html_writer::tag(
+            'button',
+            get_string('consent_approve', 'local_aiconnect'),
+            ['type' => 'submit', 'class' => 'btn btn-primary']
+        );
+        $approve .= \html_writer::end_tag('form');
+
+        $deny = \html_writer::start_tag('form', ['method' => 'post', 'class' => 'd-inline ml-2 ms-2',
+            'action' => (new moodle_url('/local/aiconnect/oauth.php', ['action' => 'deny']))->out(false)]);
+        $deny .= \html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
+        $deny .= \html_writer::tag(
+            'button',
+            get_string('consent_deny', 'local_aiconnect'),
+            ['type' => 'submit', 'class' => 'btn btn-secondary']
+        );
+        $deny .= \html_writer::end_tag('form');
+
+        $out = $OUTPUT->header();
+        $out .= $OUTPUT->heading(get_string('consent_title', 'local_aiconnect'), 2);
+        $out .= \html_writer::tag('p', get_string(
+            'consent_request',
+            'local_aiconnect',
+            ['client' => s($name), 'user' => s(fullname($USER))]
+        ));
+        $out .= \html_writer::tag('p', get_string('consent_scope', 'local_aiconnect', s($scope)));
+        $out .= \html_writer::tag('p', get_string('consent_explain', 'local_aiconnect'), ['class' => 'text-muted']);
+        $out .= \html_writer::div($approve . $deny, 'local-aiconnect-consent-actions mt-3');
+        $out .= $OUTPUT->footer();
+        return $out;
+    }
+
+    /**
+     * Handle POST on the deny button of the consent screen: nothing is issued and the
+     * browser is never redirected (also not to the client's redirect_uri).
+     */
+    public function deny(): void {
+        global $OUTPUT;
+        require_login(null, false);
+        require_sesskey();
+        $this->setup_page('deny');
+        echo $OUTPUT->header();
+        echo $OUTPUT->heading(get_string('consent_denied_title', 'local_aiconnect'), 2);
+        echo \html_writer::tag('p', get_string('consent_denied', 'local_aiconnect'));
+        echo \html_writer::link(new moodle_url('/'), get_string('continue'), ['class' => 'btn btn-secondary']);
+        echo $OUTPUT->footer();
     }
 
     /**
@@ -516,12 +589,12 @@ HTML;
         $tokenurl = $base . '/api/aiconnect-oauth?action=token';
 
         $readtools = [
-            ['name' => 'moodle.getCourses',     'hint' => 'List available courses'],
-            ['name' => 'moodle.getCourse',       'hint' => 'Get course details by ID'],
-            ['name' => 'moodle.getEnrollments',  'hint' => 'List user enrollments'],
-            ['name' => 'moodle.getAssignments',  'hint' => 'List course assignments'],
-            ['name' => 'moodle.getGrades',       'hint' => 'Get grade data for a course'],
-            ['name' => 'moodle.getUserProfile',  'hint' => 'Get user profile information'],
+            ['name' => 'moodle.getCourses', 'hint' => 'List available courses'],
+            ['name' => 'moodle.getCourse', 'hint' => 'Get course details by ID'],
+            ['name' => 'moodle.getEnrollments', 'hint' => 'List user enrollments'],
+            ['name' => 'moodle.getAssignments', 'hint' => 'List course assignments'],
+            ['name' => 'moodle.getGrades', 'hint' => 'Get grade data for a course'],
+            ['name' => 'moodle.getUserProfile', 'hint' => 'Get user profile information'],
         ];
 
         $lines   = [];

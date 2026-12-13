@@ -36,7 +36,7 @@ use local_aiconnect\local\activity_access;
  */
 class learning_module extends module_base {
     /** @var string Tool namespace prefix. */
-    protected string $module_name = 'moodle';
+    protected string $module_name = 'moodle'; // phpcs:ignore moodle.NamingConventions.ValidVariableName.MemberNameUnderscore
 
     /** @var int Characters returned per chapter / page / entry when listing. */
     private const LIST_CHARS = 1500;
@@ -122,7 +122,7 @@ class learning_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Hits.
      */
-    protected function execute_searchCourseContent(array $params, array $context = []): array {
+    protected function execute_searchcoursecontent(array $params, array $context = []): array {
         $userid = (int) ($context['userid'] ?? 0);
         $query = trim((string) $this->clean_required($params, 'query', PARAM_TEXT));
         if (\core_text::strlen($query) < 2) {
@@ -135,7 +135,11 @@ class learning_module extends module_base {
             $courses = [activity_access::require_course($courseid, $userid)];
         } else {
             // The user's own courses — the same list as "My courses".
-            $courses = array_slice(array_values(enrol_get_users_courses($userid, true, 'id, fullname')), 0, self::SEARCH_MAX_COURSES);
+            $courses = array_slice(
+                array_values(enrol_get_users_courses($userid, true, 'id, fullname')),
+                0,
+                self::SEARCH_MAX_COURSES
+            );
         }
 
         $hits = [];
@@ -205,7 +209,8 @@ class learning_module extends module_base {
         // Book chapters (hidden chapters only with mod/book:viewhiddenchapters).
         foreach ($bymod['book'] ?? [] as $bookid => $cm) {
             $hidden = has_capability('mod/book:viewhiddenchapters', \context_module::instance($cm->id), $userid);
-            $where = 'bookid = :b AND (' . $DB->sql_like('title', ':q1', false) . ' OR ' . $DB->sql_like('content', ':q2', false) . ')'
+            $where = 'bookid = :b AND (' . $DB->sql_like('title', ':q1', false)
+                . ' OR ' . $DB->sql_like('content', ':q2', false) . ')'
                 . ($hidden ? '' : ' AND hidden = 0');
             $recs = $DB->get_records_select(
                 'book_chapters',
@@ -217,7 +222,15 @@ class learning_module extends module_base {
                 $limit
             );
             foreach ($recs as $ch) {
-                $hit = $this->hit($courseid, $coursename, $cm, 'chapter', (string) $ch->title, $ch->title . "\n" . $ch->content, $query);
+                $hit = $this->hit(
+                    $courseid,
+                    $coursename,
+                    $cm,
+                    'chapter',
+                    (string) $ch->title,
+                    $ch->title . "\n" . $ch->content,
+                    $query
+                );
                 $hits[] = $hit + ['chapterid' => (int) $ch->id];
                 if (count($hits) >= $limit) {
                     return;
@@ -239,7 +252,15 @@ class learning_module extends module_base {
                 $limit
             );
             foreach ($recs as $e) {
-                $hit = $this->hit($courseid, $coursename, $cm, 'entry', (string) $e->concept, $e->concept . ': ' . $e->definition, $query);
+                $hit = $this->hit(
+                    $courseid,
+                    $coursename,
+                    $cm,
+                    'entry',
+                    (string) $e->concept,
+                    $e->concept . ': ' . $e->definition,
+                    $query
+                );
                 $hits[] = $hit + ['entryid' => (int) $e->id];
                 if (count($hits) >= $limit) {
                     return;
@@ -260,7 +281,15 @@ class learning_module extends module_base {
      * @param string   $query Query.
      * @return array
      */
-    private function hit(int $courseid, string $coursename, \cm_info $cm, string $where, string $title, string $text, string $query): array {
+    private function hit(
+        int $courseid,
+        string $coursename,
+        \cm_info $cm,
+        string $where,
+        string $title,
+        string $text,
+        string $query
+    ): array {
         return [
             'courseid' => $courseid,
             'course'   => $coursename,
@@ -372,7 +401,7 @@ class learning_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Book.
      */
-    protected function execute_getBook(array $params, array $context = []): array {
+    protected function execute_getbook(array $params, array $context = []): array {
         global $DB;
         $userid = (int) ($context['userid'] ?? 0);
         $cm = $this->resolve_cm($params, 'book', 'bookid', $userid, 'Book');
@@ -380,9 +409,14 @@ class learning_module extends module_base {
             return $cm;
         }
         $book = $DB->get_record('book', ['id' => $cm->instance], 'id, name, intro', MUST_EXIST);
-        // mod/book/view.php: hidden chapters only for mod/book:viewhiddenchapters.
+        // Same as mod/book/view.php: hidden chapters only for mod/book:viewhiddenchapters.
         $hidden = has_capability('mod/book:viewhiddenchapters', \context_module::instance($cm->id), $userid);
-        $chapters = $DB->get_records('book_chapters', ['bookid' => $book->id], 'pagenum', 'id, pagenum, subchapter, title, content, hidden');
+        $chapters = $DB->get_records(
+            'book_chapters',
+            ['bookid' => $book->id],
+            'pagenum',
+            'id, pagenum, subchapter, title, content, hidden'
+        );
         $chapterid = (int) $this->clean_optional($params, 'chapterid', PARAM_INT, 0);
         $out = ['cmid' => (int) $cm->id, 'bookid' => (int) $book->id, 'name' => $book->name,
             'intro' => self::plain((string) $book->intro), 'chapters' => []];
@@ -416,7 +450,7 @@ class learning_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Lesson.
      */
-    protected function execute_getLesson(array $params, array $context = []): array {
+    protected function execute_getlesson(array $params, array $context = []): array {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/mod/lesson/locallib.php');
         $userid = (int) ($context['userid'] ?? 0);
@@ -427,7 +461,7 @@ class learning_module extends module_base {
         $record = $DB->get_record('lesson', ['id' => $cm->instance], '*', MUST_EXIST);
         $manage = has_capability('mod/lesson:manage', \context_module::instance($cm->id), $userid);
         if (!$manage) {
-            // mod/lesson/view.php: open / close dates (with the user's overrides),
+            // Same as mod/lesson/view.php: open / close dates (with the user's overrides),
             // a password, or a dependency on another lesson stop a student first.
             $lesson = new \lesson($record, $cm, $cm->get_course());
             $lesson->update_effective_access($userid);
@@ -473,7 +507,7 @@ class learning_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Wiki.
      */
-    protected function execute_getWiki(array $params, array $context = []): array {
+    protected function execute_getwiki(array $params, array $context = []): array {
         global $CFG, $DB, $USER;
         require_once($CFG->dirroot . '/mod/wiki/locallib.php');
         $userid = (int) ($context['userid'] ?? 0);
@@ -481,7 +515,7 @@ class learning_module extends module_base {
         if (is_array($cm)) {
             return $cm;
         }
-        // wiki_user_can_view() is the wiki's own rule (group mode, individual
+        // The function wiki_user_can_view() is the wiki's own rule (group mode, individual
         // wikis, mod/wiki:viewpage / managewiki) and reads the session user.
         if ((int) $USER->id !== $userid) {
             return $this->error('not_found', 'Wiki not found') + ['statusCode' => 404];
@@ -495,11 +529,15 @@ class learning_module extends module_base {
             if (!wiki_user_can_view($sub, $wiki)) {
                 continue;
             }
-            foreach ($DB->get_records('wiki_pages', ['subwikiid' => $sub->id], 'title', 'id, title, cachedcontent, timemodified') as $p) {
+            $pages = $DB->get_records('wiki_pages', ['subwikiid' => $sub->id], 'title', 'id, title, cachedcontent, timemodified');
+            foreach ($pages as $p) {
                 if ($pageid > 0 && (int) $p->id !== $pageid) {
                     continue;
                 }
-                [$text, $cut] = self::cut(self::plain((string) $p->cachedcontent), $pageid > 0 ? self::ONE_CHARS : self::LIST_CHARS);
+                [$text, $cut] = self::cut(
+                    self::plain((string) $p->cachedcontent),
+                    $pageid > 0 ? self::ONE_CHARS : self::LIST_CHARS
+                );
                 if ($pageid === 0 && $total + \core_text::strlen($text) > self::TOTAL_CHARS) {
                     $text = '';
                     $cut = true;
@@ -523,7 +561,7 @@ class learning_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Glossary.
      */
-    protected function execute_getGlossary(array $params, array $context = []): array {
+    protected function execute_getglossary(array $params, array $context = []): array {
         global $DB;
         $userid = (int) ($context['userid'] ?? 0);
         $cm = $this->resolve_cm($params, 'glossary', 'glossaryid', $userid, 'Glossary');
@@ -533,7 +571,7 @@ class learning_module extends module_base {
         $glossary = $DB->get_record('glossary', ['id' => $cm->instance], 'id, name, intro', MUST_EXIST);
         $limit = max(1, min(200, (int) $this->clean_optional($params, 'limit', PARAM_INT, 50)));
         $search = trim((string) $this->clean_optional($params, 'search', PARAM_TEXT, ''));
-        // glossary_can_view_entry(): unapproved entries only for their author or
+        // Same as glossary_can_view_entry(): unapproved entries only for their author or
         // mod/glossary:approve.
         $approve = has_capability('mod/glossary:approve', \context_module::instance($cm->id), $userid);
         $where = 'glossaryid = :g' . ($approve ? '' : ' AND (approved = 1 OR userid = :u)');

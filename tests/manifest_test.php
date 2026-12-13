@@ -26,13 +26,12 @@ namespace local_aiconnect;
 
 use local_aiconnect\controller\manifest_controller;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
+ * Unit tests for manifest.
+ *
  * @covers \local_aiconnect\controller\manifest_controller
  */
 final class manifest_test extends \advanced_testcase {
-
     /**
      * Manifest returns required top-level WebMCP fields.
      */

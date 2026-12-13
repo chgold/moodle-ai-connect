@@ -14,7 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-
 /**
  * Tests for the 2.2.6 fixes: 424 for a capability-missing tool (#803) and
  * license slug matching against the PAID product slug (BUNDLES-LICENSE-SPEC).
@@ -33,56 +32,17 @@ use local_aiconnect\module\pro_loader;
 
 defined('MOODLE_INTERNAL') || die();
 
-/**
- * Fixture module: one tool that needs a Moodle plugin that does not exist, one core tool.
- */
-final class capability_fixture_module extends module_base {
-
-    /** @var string Module namespace. */
-    protected string $module_name = 'capfixture';
-
-    /**
-     * Register the two tools.
-     */
-    protected function register_tools(): void {
-        $this->register_tool('needsMissingPlugin', [
-            'description'         => 'Needs mod_doesnotexist',
-            'required_scope'      => 'read',
-            'requires_capability' => 'mod_doesnotexist',
-        ]);
-        $this->register_tool('core', [
-            'description'    => 'No dependency',
-            'required_scope' => 'read',
-        ]);
-    }
-
-    /**
-     * Must never run: the capability is missing.
-     *
-     * @return array
-     */
-    protected function execute_needsMissingPlugin(array $params, array $context = []): array {
-        return ['ran' => true];
-    }
-
-    /**
-     * Core tool.
-     *
-     * @return array
-     */
-    protected function execute_core(array $params, array $context = []): array {
-        return ['ran' => true];
-    }
-}
+require_once(__DIR__ . '/fixtures/capability_fixture_module.php');
 
 /**
+ * Unit tests for capability license.
+ *
  * @covers \local_aiconnect\module\module_registry
  * @covers \local_aiconnect\module\module_base
  * @covers \local_aiconnect\module\pro_loader
  * @covers \local_aiconnect\module\license_client
  */
 final class capability_license_test extends \advanced_testcase {
-
     /**
      * Reset extension callbacks between tests.
      */
@@ -108,8 +68,11 @@ final class capability_license_test extends \advanced_testcase {
      */
     public function test_capability_missing_tool_returns_failed_dependency(): void {
         $this->resetAfterTest();
-        $result = $this->registry_with_fixture()->execute('capfixture.needsMissingPlugin', [],
-            ['userid' => 2, 'scope' => 'read write']);
+        $result = $this->registry_with_fixture()->execute(
+            'capfixture.needsMissingPlugin',
+            [],
+            ['userid' => 2, 'scope' => 'read write']
+        );
         $this->assertSame('failed_dependency', $result['error'] ?? null);
         $this->assertSame(424, $result['statusCode'] ?? null);
         $this->assertArrayNotHasKey('ran', $result);
@@ -132,10 +95,16 @@ final class capability_license_test extends \advanced_testcase {
         $this->resetAfterTest();
         $registry = $this->registry_with_fixture();
         $this->assertSame('read', $registry->get_tool_scope('capfixture.needsMissingPlugin'));
-        $this->assertSame('tool_not_found', $registry->execute('capfixture.noSuchTool', [],
-            ['userid' => 2, 'scope' => 'read write'])['error'] ?? null);
-        $this->assertSame(['ran' => true], $registry->execute('capfixture.core', [],
-            ['userid' => 2, 'scope' => 'read']));
+        $this->assertSame('tool_not_found', $registry->execute(
+            'capfixture.noSuchTool',
+            [],
+            ['userid' => 2, 'scope' => 'read write']
+        )['error'] ?? null);
+        $this->assertSame(['ran' => true], $registry->execute(
+            'capfixture.core',
+            [],
+            ['userid' => 2, 'scope' => 'read']
+        ));
     }
 
     /**

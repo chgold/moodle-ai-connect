@@ -30,8 +30,6 @@
 
 namespace local_aiconnect\module;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Central registry that owns every {@see module_base} instance and routes
  * incoming tool calls to the correct module.
@@ -41,10 +39,10 @@ class module_registry {
     private array $modules = [];
 
     /** @var array<string, module_base> Map of full tool name → owning module. */
-    private array $tool_index = [];
+    private array $toolindex = [];
 
     /** @var array<int, callable> Init hooks registered before construction. */
-    private static array $init_callbacks = [];
+    private static array $initcallbacks = [];
 
     /**
      * Build the default registry (core + pro) and fire any extension hooks.
@@ -71,7 +69,7 @@ class module_registry {
         // reach execute_tool() and answer 424 (Capability-Aware Manifest #803).
         // The manifest still uses get_tools(), which hides it.
         foreach ($module->get_registered_tools() as $shortname => $tool) {
-            $this->tool_index[$tool['name']] = $module;
+            $this->toolindex[$tool['name']] = $module;
         }
     }
 
@@ -113,12 +111,12 @@ class module_registry {
         if (!str_contains($toolname, '.')) {
             return ['error' => 'tool_not_found', 'message' => "Invalid tool name: {$toolname}"];
         }
-        if (!isset($this->tool_index[$toolname])) {
+        if (!isset($this->toolindex[$toolname])) {
             return ['error' => 'tool_not_found', 'message' => "Unknown tool: {$toolname}"];
         }
         [, $shortname] = explode('.', $toolname, 2);
         try {
-            $result = $this->tool_index[$toolname]->execute_tool($shortname, $params, $context);
+            $result = $this->toolindex[$toolname]->execute_tool($shortname, $params, $context);
         } catch (\Throwable $e) {
             // A module's own execute_tool() (add-ons override it for their permission maps) can throw before the
             // base class catches: a refusal still answers as the site does.
@@ -163,7 +161,7 @@ class module_registry {
         $refuse = static function (string $layer, string $error, int $status, string $message): array {
             return ['error' => $error, 'message' => $message, 'statusCode' => $status, 'layer' => $layer];
         };
-        if (!str_contains($toolname, '.') || !isset($this->tool_index[$toolname])) {
+        if (!str_contains($toolname, '.') || !isset($this->toolindex[$toolname])) {
             return $refuse('not_found', 'tool_not_found', 404, "Unknown tool: {$toolname}");
         }
         if (array_key_exists('allowed', $options) && !self::is_allowed($toolname, (array) $options['allowed'])) {
@@ -276,14 +274,16 @@ class module_registry {
      * @return string|null 'read'|'write', or null when the tool is not found.
      */
     public function get_tool_scope(string $toolname): ?string {
-        if (!str_contains($toolname, '.') || !isset($this->tool_index[$toolname])) {
+        if (!str_contains($toolname, '.') || !isset($this->toolindex[$toolname])) {
             return null;
         }
         [, $shortname] = explode('.', $toolname, 2);
-        return $this->tool_index[$toolname]->get_tool_scope($shortname);
+        return $this->toolindex[$toolname]->get_tool_scope($shortname);
     }
 
     /**
+     * Registered modules, in registration order.
+     *
      * @return array<int, module_base> Currently registered modules.
      */
     public function get_modules(): array {
@@ -299,14 +299,14 @@ class module_registry {
      * @param callable $callback Receives the registry instance.
      */
     public static function on_init(callable $callback): void {
-        self::$init_callbacks[] = $callback;
+        self::$initcallbacks[] = $callback;
     }
 
     /**
      * Reset registered callbacks. Test-only helper.
      */
     public static function reset_callbacks(): void {
-        self::$init_callbacks = [];
+        self::$initcallbacks = [];
     }
 
     /**
@@ -315,7 +315,7 @@ class module_registry {
      * @param self $registry The registry being initialised.
      */
     private static function run_init_callbacks(self $registry): void {
-        foreach (self::$init_callbacks as $callback) {
+        foreach (self::$initcallbacks as $callback) {
             $callback($registry);
         }
     }

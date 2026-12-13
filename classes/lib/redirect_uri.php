@@ -24,8 +24,6 @@
 
 namespace local_aiconnect\lib;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Pure helpers — no database, no globals — so they are unit-testable.
  *

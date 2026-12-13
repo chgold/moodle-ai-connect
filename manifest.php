@@ -25,6 +25,7 @@
 define('NO_MOODLE_COOKIES', true);
 define('AJAX_SCRIPT', true);
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- bootstrap.php loads config.php (also when local/aiconnect is a symlink).
 require(__DIR__ . '/bootstrap.php');
 
 use local_aiconnect\controller\manifest_controller;

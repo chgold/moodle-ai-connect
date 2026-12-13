@@ -111,8 +111,10 @@ final class privacy_provider_test extends provider_testcase {
 
         // Delete one user: their rows go, the other user's stay.
         provider::delete_data_for_user(new approved_contextlist($user, 'local_aiconnect', [$sys->id]));
-        foreach (['local_aiconnect_tokens' => 'userid', 'local_aiconnect_codes' => 'userid',
-                  'local_aiconnect_token_registry' => 'user_id', 'local_aiconnect_blocked' => 'userid'] as $t => $col) {
+        foreach (
+            ['local_aiconnect_tokens' => 'userid', 'local_aiconnect_codes' => 'userid',
+                  'local_aiconnect_token_registry' => 'user_id', 'local_aiconnect_blocked' => 'userid'] as $t => $col
+        ) {
             $this->assertEquals(0, $DB->count_records($t, [$col => $user->id]), $t);
             $this->assertEquals(1, $DB->count_records($t, [$col => $other->id]), $t);
         }

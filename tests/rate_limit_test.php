@@ -26,14 +26,13 @@ namespace local_aiconnect;
 
 use local_aiconnect\task\cleanup_expired_tokens;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
+ * Unit tests for rate limit.
+ *
  * @covers \local_aiconnect\middleware\auth_middleware
  * @covers \local_aiconnect\task\cleanup_expired_tokens
  */
 final class rate_limit_test extends \advanced_testcase {
-
     /**
      * Rate-limit rows are stored with a unique (token, windowtype) pair.
      */

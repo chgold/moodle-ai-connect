@@ -28,89 +28,15 @@ use local_aiconnect\module\module_base;
 
 defined('MOODLE_INTERNAL') || die();
 
-/**
- * Test double — minimal in-test subclass exercising the registration contract.
- */
-final class module_base_test_fixture extends module_base {
-
-    /** @var string Tool namespace prefix. */
-    protected string $module_name = 'test';
-
-    /**
-     * Register two tools: one read, one write/pro.
-     */
-    protected function register_tools(): void {
-        $this->register_tool('ping', [
-            'description'    => 'Returns pong',
-            'input_schema'   => ['type' => 'object', 'properties' => new \stdClass()],
-            'required_scope' => 'read',
-        ]);
-        $this->register_tool('write', [
-            'description'    => 'Mutates',
-            'input_schema'   => ['type' => 'object', 'properties' => new \stdClass()],
-            'required_scope' => 'write',
-            'pro_only'       => true,
-        ]);
-    }
-
-    /**
-     * Sample read tool.
-     *
-     * @param array $params  Request body.
-     * @param array $context Request context.
-     * @return array Echoes back the context user id.
-     */
-    protected function execute_ping(array $params, array $context = []): array {
-        return ['pong' => true, 'userid' => $context['userid'] ?? null];
-    }
-
-    /**
-     * Sample write tool that throws — exercises error marshalling.
-     *
-     * @param array $params  Request body.
-     * @param array $context Request context.
-     * @return array Never returns successfully.
-     */
-    protected function execute_write(array $params, array $context = []): array {
-        throw new \RuntimeException('boom');
-    }
-}
+require_once(__DIR__ . '/fixtures/module_base_test_fixture.php');
+require_once(__DIR__ . '/fixtures/module_base_test_undeclared_fixture.php');
 
 /**
- * Test double whose only tool forgets to declare required_scope.
- */
-final class module_base_test_undeclared_fixture extends module_base {
-
-    /** @var string Tool namespace prefix. */
-    protected string $module_name = 'test';
-
-    /**
-     * Register one tool without a scope declaration.
-     */
-    protected function register_tools(): void {
-        $this->register_tool('mutate', [
-            'description'  => 'Mutates, but forgot its scope',
-            'input_schema' => ['type' => 'object', 'properties' => new \stdClass()],
-        ]);
-    }
-
-    /**
-     * Must never run for a read-only token.
-     *
-     * @param array $params  Request body.
-     * @param array $context Request context.
-     * @return array Marker.
-     */
-    protected function execute_mutate(array $params, array $context = []): array {
-        return ['ran' => true];
-    }
-}
-
-/**
+ * Unit tests for module base.
+ *
  * @covers \local_aiconnect\module\module_base
  */
 final class module_base_test extends \advanced_testcase {
-
     /**
      * Unknown tool reports a structured error.
      */

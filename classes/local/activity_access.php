@@ -31,8 +31,10 @@
 
 namespace local_aiconnect\local;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Moodle's own access checks for activities, courses and files, shared by the tool modules
+ * (the same checks the activity's pages run before showing it).
+ */
 class activity_access {
     /**
      * Throw unless the acting user may enter the course (require_login equivalent).
@@ -118,7 +120,14 @@ class activity_access {
      * @param int $shownid Id echoed in the error message.
      * @return \cm_info
      */
-    private static function require_cm(int $courseid, int $cmid, string $modname, int $userid, string $label, int $shownid): \cm_info {
+    private static function require_cm(
+        int $courseid,
+        int $cmid,
+        string $modname,
+        int $userid,
+        string $label,
+        int $shownid
+    ): \cm_info {
         self::require_course($courseid, $userid);
         $notfound = "{$label} {$shownid} not found";
         try {
@@ -324,7 +333,13 @@ class activity_access {
      * @param int $userid Acting user id.
      * @return bool
      */
-    public static function forum_post_visible(\stdClass $forum, \stdClass $discussion, \stdClass $post, \cm_info $cm, int $userid): bool {
+    public static function forum_post_visible(
+        \stdClass $forum,
+        \stdClass $discussion,
+        \stdClass $post,
+        \cm_info $cm,
+        int $userid
+    ): bool {
         global $CFG;
         require_once($CFG->dirroot . '/mod/forum/lib.php');
         $user = \core_user::get_user($userid, '*', MUST_EXIST);
@@ -340,7 +355,12 @@ class activity_access {
      * @param int $userid Acting user id.
      * @return bool
      */
-    public static function forum_discussion_visible(\stdClass $forum, \stdClass $discussion, \context_module $ctx, int $userid): bool {
+    public static function forum_discussion_visible(
+        \stdClass $forum,
+        \stdClass $discussion,
+        \context_module $ctx,
+        int $userid
+    ): bool {
         global $CFG;
         require_once($CFG->dirroot . '/mod/forum/lib.php');
         $user = \core_user::get_user($userid, '*', MUST_EXIST);

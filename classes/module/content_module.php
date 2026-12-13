@@ -27,8 +27,6 @@ namespace local_aiconnect\module;
 use local_aiconnect\local\activity_access;
 use local_aiconnect\local\document_text;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Course content tools: modules, files, forum discussions and posts.
  *
@@ -38,7 +36,7 @@ defined('MOODLE_INTERNAL') || die();
  */
 class content_module extends module_base {
     /** @var string Tool namespace prefix. */
-    protected string $module_name = 'moodle';
+    protected string $module_name = 'moodle'; // phpcs:ignore moodle.NamingConventions.ValidVariableName.MemberNameUnderscore
 
     /** @var string[] File extensions that may be returned as text. */
     private const TEXT_EXTENSIONS = [
@@ -135,7 +133,7 @@ class content_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Module summaries.
      */
-    protected function execute_getCourseModules(array $params, array $context = []): array {
+    protected function execute_getcoursemodules(array $params, array $context = []): array {
         $courseid = $this->clean_required($params, 'courseid', PARAM_INT);
         $userid = (int) ($context['userid'] ?? 0);
         $this->require_course_access($courseid, $userid);
@@ -144,7 +142,7 @@ class content_module extends module_base {
 
         $rows = [];
         foreach ($modinfo->get_cms() as $cm) {
-            // uservisible honours availability restrictions and group access,
+            // The uservisible flag honours availability restrictions and group access,
             // so hidden or restricted activities never leak.
             if (!$cm->uservisible) {
                 continue;
@@ -170,7 +168,7 @@ class content_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Module content.
      */
-    protected function execute_getModuleContent(array $params, array $context = []): array {
+    protected function execute_getmodulecontent(array $params, array $context = []): array {
         global $DB;
 
         $cmid = $this->clean_required($params, 'cmid', PARAM_INT);
@@ -216,7 +214,7 @@ class content_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array File summaries.
      */
-    protected function execute_getCourseFiles(array $params, array $context = []): array {
+    protected function execute_getcoursefiles(array $params, array $context = []): array {
         $courseid = $this->clean_required($params, 'courseid', PARAM_INT);
         $limit = (int) $this->clean_optional($params, 'limit', PARAM_INT, 50);
         $userid = (int) ($context['userid'] ?? 0);
@@ -258,7 +256,7 @@ class content_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array File content.
      */
-    protected function execute_downloadCourseFile(array $params, array $context = []): array {
+    protected function execute_downloadcoursefile(array $params, array $context = []): array {
         $fileid = $this->clean_required($params, 'fileid', PARAM_INT);
         $userid = (int) ($context['userid'] ?? 0);
 
@@ -344,7 +342,7 @@ class content_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Discussion summaries.
      */
-    protected function execute_getForumDiscussions(array $params, array $context = []): array {
+    protected function execute_getforumdiscussions(array $params, array $context = []): array {
         global $DB;
 
         $forumid = (int) $this->clean_required($params, 'forumid', PARAM_INT);
@@ -390,7 +388,7 @@ class content_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Post summaries.
      */
-    protected function execute_getForumPosts(array $params, array $context = []): array {
+    protected function execute_getforumposts(array $params, array $context = []): array {
         global $DB;
 
         $discussionid = (int) $this->clean_required($params, 'discussionid', PARAM_INT);
@@ -444,7 +442,7 @@ class content_module extends module_base {
      * @param array $context Must contain `userid`.
      * @return array Matching posts.
      */
-    protected function execute_searchForumPosts(array $params, array $context = []): array {
+    protected function execute_searchforumposts(array $params, array $context = []): array {
         global $DB;
 
         $courseid = (int) $this->clean_required($params, 'courseid', PARAM_INT);

@@ -28,8 +28,6 @@ use local_aiconnect\lib\http;
 use local_aiconnect\service\token_registry;
 use local_aiconnect\service\user_blocking;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * HTTP middleware for tool endpoints.
  */
@@ -150,8 +148,8 @@ class auth_middleware {
         $now = time();
 
         $windows = [
-            ['minute', $now - ($now % 60),   $perminute],
-            ['hour',   $now - ($now % 3600), $perhour],
+            ['minute', $now - ($now % 60), $perminute],
+            ['hour', $now - ($now % 3600), $perhour],
         ];
 
         foreach ($windows as [$windowtype, $windowstart, $limit]) {

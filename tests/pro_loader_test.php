@@ -27,13 +27,12 @@ namespace local_aiconnect;
 use local_aiconnect\module\module_registry;
 use local_aiconnect\module\pro_loader;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
+ * Unit tests for pro loader.
+ *
  * @covers \local_aiconnect\module\pro_loader
  */
 final class pro_loader_test extends \advanced_testcase {
-
     /** @var string|false AICONNECT_EDITION before the test. */
     private $envedition;
 
@@ -104,7 +103,8 @@ final class pro_loader_test extends \advanced_testcase {
             set_config('edition', $edition, 'local_aiconnect');
             set_config('license_key', 'TEST-KEY', 'local_aiconnectteacher');
             set_config('license_status', json_encode(['status' => 'valid',
-                'plugin_slug' => 'moodle-teacher-ai-connect', 'checked_at' => time(), 'key_hash' => hash('sha256', 'TEST-KEY')]), 'local_aiconnectteacher');
+                'plugin_slug' => 'moodle-teacher-ai-connect', 'checked_at' => time(),
+                'key_hash' => hash('sha256', 'TEST-KEY')]), 'local_aiconnectteacher');
 
             $names = $this->tool_names();
 
@@ -120,7 +120,8 @@ final class pro_loader_test extends \advanced_testcase {
         set_config('edition', 'pro', 'local_aiconnect');
         set_config('license_key', 'TEST-KEY', 'local_aiconnectteacher');
         set_config('license_status', json_encode(['status' => 'valid',
-            'plugin_slug' => 'moodle-student-ai-connect', 'checked_at' => time(), 'key_hash' => hash('sha256', 'TEST-KEY')]), 'local_aiconnectteacher');
+            'plugin_slug' => 'moodle-student-ai-connect', 'checked_at' => time(),
+            'key_hash' => hash('sha256', 'TEST-KEY')]), 'local_aiconnectteacher');
 
         $this->assertNotContains('moodle.enrollUser', $this->tool_names());
     }

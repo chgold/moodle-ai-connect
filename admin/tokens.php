@@ -22,6 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- bootstrap.php loads config.php (also when local/aiconnect is a symlink).
 require(__DIR__ . '/../bootstrap.php');
 
 use local_aiconnect\admin\token_list;
@@ -32,7 +33,7 @@ $context = context_system::instance();
 require_capability('moodle/site:config', $context);
 
 $action      = optional_param('action', '', PARAM_ALPHA);
-$bulk_action = optional_param('bulk_action', '', PARAM_ALPHA);
+$bulkaction = optional_param('bulk_action', '', PARAM_ALPHA);
 $id          = optional_param('id', 0, PARAM_INT);
 $userid      = optional_param('userid', 0, PARAM_INT);
 $clientid    = optional_param('clientid', '', PARAM_ALPHANUMEXT);
@@ -49,14 +50,14 @@ if ($action === 'revoke' && $id > 0) {
 }
 
 // Bulk revoke actions (POST with bulk_action).
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $bulk_action !== '') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $bulkaction !== '') {
     require_sesskey();
     $count = 0;
-    if ($bulk_action === 'revoke_unused') {
+    if ($bulkaction === 'revoke_unused') {
         $count = token_list::revoke_bulk_unused();
-    } else if ($bulk_action === 'revoke_inactive') {
+    } else if ($bulkaction === 'revoke_inactive') {
         $count = token_list::revoke_bulk_inactive();
-    } else if ($bulk_action === 'revoke_all') {
+    } else if ($bulkaction === 'revoke_all') {
         $count = token_list::revoke_bulk_all();
     }
     redirect(

@@ -26,13 +26,12 @@ namespace local_aiconnect;
 
 use local_aiconnect\module\license_client;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
+ * Unit tests for license grace.
+ *
  * @covers \local_aiconnect\module\license_client
  */
 final class license_grace_test extends \advanced_testcase {
-
     /** @var string Component used for the checks. */
     private const COMPONENT = 'local_aiconnectteacher';
 
@@ -69,7 +68,7 @@ final class license_grace_test extends \advanced_testcase {
      * Store a key and a cached verdict.
      *
      * @param string $key Licence key entered on the site.
-     * @param array $cache Cached verdict (null = none).
+     * @param array|null $cache Cached verdict (null = none).
      */
     private static function seed(string $key, ?array $cache): void {
         set_config('license_key', $key, self::COMPONENT);

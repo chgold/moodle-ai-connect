@@ -83,7 +83,14 @@ class grant_manager {
      * @param bool   $withtoken  Bind the grant to a new grant token (signed runtime only).
      * @return array grant_id, token (or null), expires, error (when refused)
      */
-    public static function create_grant(int $userid, array $row, string $scope, string $duration, string $via, bool $withtoken): array {
+    public static function create_grant(
+        int $userid,
+        array $row,
+        string $scope,
+        string $duration,
+        string $via,
+        bool $withtoken
+    ): array {
         global $DB;
         $tool = (string) $row['tool'];
         $risk = (string) ($row['risk'] ?? 'destructive');
@@ -190,7 +197,14 @@ class grant_manager {
      * @param string $clientid Client.
      * @param array  $other    Extra (no secrets).
      */
-    public static function trigger(string $name, int $grantid, int $userid, string $tool, string $clientid, array $other = []): void {
+    public static function trigger(
+        string $name,
+        int $grantid,
+        int $userid,
+        string $tool,
+        string $clientid,
+        array $other = []
+    ): void {
         try {
             $class = '\\local_aiconnect\\event\\' . $name;
             $class::create([
@@ -222,7 +236,14 @@ class grant_manager {
      * @param string $runtime  Runtime ('' = none).
      * @param int    $expires  Expiry (0 = until removed).
      */
-    private static function notify_grant(int $userid, int $grantid, string $target, string $client, string $runtime, int $expires): void {
+    private static function notify_grant(
+        int $userid,
+        int $grantid,
+        string $target,
+        string $client,
+        string $runtime,
+        int $expires
+    ): void {
         global $DB;
         try {
             $user = $DB->get_record('user', ['id' => $userid, 'deleted' => 0]);
@@ -248,7 +269,8 @@ class grant_manager {
             $message->subject = $subject;
             $message->fullmessage = $body;
             $message->fullmessageformat = FORMAT_PLAIN;
-            $message->fullmessagehtml = s($sentence) . ' ' . s($sm->get_string('grant_notice_until', 'local_aiconnect', $until, $lang));
+            $message->fullmessagehtml = s($sentence) . ' '
+                . s($sm->get_string('grant_notice_until', 'local_aiconnect', $until, $lang));
             $message->smallmessage = $sentence;
             $message->notification = 1;
             $message->contexturl = $url->out(false);
@@ -432,14 +454,26 @@ class grant_manager {
      * @param string    $event Audit event ('' = count only).
      * @param string    $confid Confirmation id ('' when none).
      */
-    public static function use_grant(\stdClass $grant, string $tool, string $event = 'autonomous_execute', string $confid = ''): void {
+    public static function use_grant(
+        \stdClass $grant,
+        string $tool,
+        string $event = 'autonomous_execute',
+        string $confid = ''
+    ): void {
         global $DB;
         $DB->execute(
             'UPDATE {' . self::TABLE . '} SET usecount = usecount + 1, lastused = ?, lastusedip = ? WHERE id = ?',
             [time(), \core_text::substr((string) getremoteaddr(), 0, 45), (int) $grant->id]
         );
         if ($event !== '') {
-            confirmation::log($event, $confid, (int) $grant->userid, $tool, (string) $grant->clientid, ['grant_id' => (int) $grant->id]);
+            confirmation::log(
+                $event,
+                $confid,
+                (int) $grant->userid,
+                $tool,
+                (string) $grant->clientid,
+                ['grant_id' => (int) $grant->id]
+            );
             self::trigger('grant_used', (int) $grant->id, (int) $grant->userid, $tool, (string) $grant->clientid);
         }
     }
@@ -714,7 +748,13 @@ class grant_manager {
      * @param string $runtime  Signed runtime.
      * @return array token + row, or error
      */
-    public static function exchange_grant_code(int $userid, string $clientid, string $code, string $verifier, string $runtime): array {
+    public static function exchange_grant_code(
+        int $userid,
+        string $clientid,
+        string $code,
+        string $verifier,
+        string $runtime
+    ): array {
         global $DB;
         $bad = ['error' => 'invalid_grant'];
         if (!grant_policy::looks_like($code, 'sgc_') || $runtime === '') {

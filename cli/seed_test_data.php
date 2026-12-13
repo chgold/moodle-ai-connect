@@ -30,6 +30,7 @@
 define('CLI_SCRIPT', true);
 
 // Run from the Moodle root (php local/aiconnect/cli/seed_test_data.php) or set MOODLE_ROOT.
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- CLI developer script; config.php is loaded from MOODLE_ROOT below.
 $moodleroot = getenv('MOODLE_ROOT') ?: getcwd();
 require($moodleroot . '/config.php');
 require_once($CFG->libdir . '/clilib.php');
@@ -175,7 +176,7 @@ function aiconnect_seed_assignment(int $courseid, string $name): \stdClass {
         'requireallteammemberssubmit' => 0,
         'teamsubmissiongroupingid' => 0,
         'blindmarking' => 0,
-        // "No additional attempts": 'none' up to Moodle 4.4; Moodle 4.5 removed it (mod_assign 2024042201).
+        // The "No additional attempts" option: 'none' up to Moodle 4.4; Moodle 4.5 removed it (mod_assign 2024042201).
         'attemptreopenmethod' => ((int) get_config('mod_assign', 'version') >= 2024042201) ? 'untilpass' : 'none',
         'maxattempts' => ((int) get_config('mod_assign', 'version') >= 2024042201) ? 1 : -1,
         'markingworkflow' => 0,
@@ -192,17 +193,17 @@ function aiconnect_seed_assignment(int $courseid, string $name): \stdClass {
 }
 
 $teachers = [
-    'teacher'  => ['Demo',  'Teacher'],
+    'teacher'  => ['Demo', 'Teacher'],
     'teacher2' => ['Sarah', 'Cohen'],
     'teacher3' => ['David', 'Mizrahi'],
 ];
 
 $studentdata = [
-    'student'  => ['Demo',  'Student'],
-    'student2' => ['Noa',   'Bar'],
-    'student3' => ['Itai',  'Levi'],
-    'student4' => ['Maya',  'Gold'],
-    'student5' => ['Eyal',  'Peretz'],
+    'student'  => ['Demo', 'Student'],
+    'student2' => ['Noa', 'Bar'],
+    'student3' => ['Itai', 'Levi'],
+    'student4' => ['Maya', 'Gold'],
+    'student5' => ['Eyal', 'Peretz'],
 ];
 
 cli_writeln('Creating teachers ...');
@@ -223,8 +224,8 @@ foreach ($studentdata as $username => [$fn, $ln]) {
 }
 
 $courses = [
-    'AICONNECT101' => ['AI Connect 101 — Introduction',         'teacher'],
-    'AICONNECT201' => ['AI Connect 201 — Intermediate Tools',   'teacher2'],
+    'AICONNECT101' => ['AI Connect 101 — Introduction', 'teacher'],
+    'AICONNECT201' => ['AI Connect 201 — Intermediate Tools', 'teacher2'],
     'AICONNECT301' => ['AI Connect 301 — Advanced Integration', 'teacher3'],
 ];
 

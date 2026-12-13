@@ -28,6 +28,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- bootstrap.php loads config.php (also when local/aiconnect is a symlink).
 require(__DIR__ . '/bootstrap.php');
 
 use local_aiconnect\local\confirmation;
@@ -166,7 +167,8 @@ function local_aiconnect_perm_form(array $fields, string $inner, string $label, 
     }
     $html .= $inner . html_writer::tag('button', s($label), ['type' => 'submit', 'class' => 'btn ' . $class]);
     return html_writer::tag('form', $html, ['method' => 'post',
-        'action' => (new moodle_url('/local/aiconnect/aipermissions.php'))->out(false), 'class' => 'd-inline-block mr-2 me-2 mb-2']);
+        'action' => (new moodle_url('/local/aiconnect/aipermissions.php'))->out(false),
+        'class' => 'd-inline-block mr-2 me-2 mb-2']);
 }
 
 echo $OUTPUT->header();
@@ -230,7 +232,8 @@ if ($maygrant && grant_policy::grants_enabled() && !grant_policy::killed()) {
             $targets[grant_policy::CATEGORY_DESTRUCTIVE] = get_string('aiactions_scope_category', 'local_aiconnect');
         }
         foreach ($tools as $name => $risk) {
-            $targets[$name] = $name . ($risk === 'financial' ? ' (' . get_string('aiactions_risk_financial', 'local_aiconnect') . ')' : '');
+            $targets[$name] = $name . ($risk === 'financial'
+                ? ' (' . get_string('aiactions_risk_financial', 'local_aiconnect') . ')' : '');
         }
         $durations = ['1h' => get_string('aiactions_remember_1h', 'local_aiconnect'),
             'today' => get_string('aiactions_remember_today', 'local_aiconnect')];
@@ -238,12 +241,30 @@ if ($maygrant && grant_policy::grants_enabled() && !grant_policy::killed()) {
             $durations['permanent'] = get_string('aiactions_remember_permanent', 'local_aiconnect');
         }
         $inner = html_writer::div(html_writer::label(get_string('aiactions_client', 'local_aiconnect'), 'perm-client') . ' '
-            . html_writer::select($clients, 'clientid', '', false, ['id' => 'perm-client', 'class' => 'custom-select form-select']), 'mb-2')
+            . html_writer::select(
+                $clients,
+                'clientid',
+                '',
+                false,
+                ['id' => 'perm-client', 'class' => 'custom-select form-select']
+            ), 'mb-2')
             . html_writer::div(html_writer::label(get_string('perm_what', 'local_aiconnect'), 'perm-target') . ' '
-            . html_writer::select($targets, 'target', '', false, ['id' => 'perm-target', 'class' => 'custom-select form-select']), 'mb-2')
+            . html_writer::select(
+                $targets,
+                'target',
+                '',
+                false,
+                ['id' => 'perm-target', 'class' => 'custom-select form-select']
+            ), 'mb-2')
             . html_writer::div(
                 html_writer::label(get_string('perm_until', 'local_aiconnect'), 'perm-duration') . ' '
-                . html_writer::select($durations, 'duration', '1h', false, ['id' => 'perm-duration', 'class' => 'custom-select form-select']),
+                . html_writer::select(
+                    $durations,
+                    'duration',
+                    '1h',
+                    false,
+                    ['id' => 'perm-duration', 'class' => 'custom-select form-select']
+                ),
                 'mb-2'
             );
         echo local_aiconnect_perm_form(['do' => 'newrule'], $inner, get_string('perm_add', 'local_aiconnect'), 'btn-primary');

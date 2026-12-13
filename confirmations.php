@@ -29,6 +29,7 @@ define('NO_MOODLE_COOKIES', true);
 define('AJAX_SCRIPT', true);
 
 // Early auth gate — must run before Moodle init to prevent redirect-to-login.
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- Bearer check before Moodle starts, so an API call never gets a login redirect.
 (function () {
     $authheader = isset($_SERVER['HTTP_AUTHORIZATION']) ? $_SERVER['HTTP_AUTHORIZATION'] : '';
     if (strncmp($authheader, 'Bearer ', 7) !== 0) {

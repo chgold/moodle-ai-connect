@@ -32,8 +32,6 @@ namespace local_aiconnect\admin;
 use local_aiconnect\service\token_registry;
 use moodle_url;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Builds the token-list admin view and executes revoke / bulk-revoke actions.
  */
@@ -87,7 +85,7 @@ class token_list {
                 $params['cutoff']    = $cutoff;
                 break;
             default:
-                break; // 'all' — no extra filter.
+                break; // All: no extra filter.
         }
 
         $wheresql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
@@ -235,7 +233,7 @@ class token_list {
 
         $html  = '<h2>' . get_string('admin_tokens_heading', 'local_aiconnect') . '</h2>';
 
-        // ── Filter form ────────────────────────────────────────────────────────
+        // Filter form.
         $html .= '<form method="GET" action="' . s($baseurl) . '" style="margin-bottom:12px">';
         $html .= '<label>user_id: <input type="number" name="userid" value="' . $userf . '"></label> ';
         $html .= '<label>client_id: <input type="text" name="clientid" value="' . $clientf . '"></label> ';
@@ -254,7 +252,7 @@ class token_list {
         }
         $html .= '</select></label> <button type="submit">Filter</button></form>';
 
-        // ── Bulk actions ────────────────────────────────────────────────────────
+        // Bulk actions.
         $html .= '<form method="POST" action="' . s($baseurl) . '" style="margin-bottom:12px">';
         $html .= '<input type="hidden" name="sesskey" value="' . s($sesskey) . '">';
         $html .= '<input type="hidden" name="userid" value="' . $userf . '">';
@@ -270,15 +268,16 @@ class token_list {
             . ' class="btn btn-sm btn-warning mr-1">'
             . s(get_string('admin_tokens_bulk_inactive', 'local_aiconnect')) . '</button>';
         $html .= '<button type="submit" name="bulk_action" value="revoke_all"'
-            . ' onclick="return confirm(\'DANGER: Revoke ALL active tokens? This cannot be undone.\') && confirm(\'Are you absolutely sure?\')"'
+            . ' onclick="return confirm(\'DANGER: Revoke ALL active tokens? This cannot be undone.\')'
+            . ' && confirm(\'Are you absolutely sure?\')"'
             . ' class="btn btn-sm btn-danger mr-1">'
             . s(get_string('admin_tokens_bulk_all', 'local_aiconnect')) . '</button>';
         $html .= '</form>';
 
-        // ── Count ───────────────────────────────────────────────────────────────
+        // Count.
         $html .= '<p>Total: <strong>' . $total . '</strong> tokens</p>';
 
-        // ── Table ───────────────────────────────────────────────────────────────
+        // Table.
         $html .= '<table class="generaltable" style="width:100%"><thead><tr>'
             . '<th>id</th><th>prefix</th><th>user</th><th>client</th><th>scope</th>'
             . '<th>issued</th><th>expires</th><th>last_used</th>'
@@ -334,7 +333,7 @@ class token_list {
 
         $html .= '</tbody></table>';
 
-        // ── Pagination ──────────────────────────────────────────────────────────
+        // Pagination.
         $totalpages = (int) ceil($total / self::PAGE_SIZE);
         if ($totalpages > 1) {
             $html .= '<div style="margin-top:12px">';

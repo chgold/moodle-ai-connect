@@ -27,12 +27,19 @@ namespace local_aiconnect\module;
 
 use local_aiconnect\local\activity_access;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * H5P tools (mod_h5pactivity and the content bank): content, attempts and results.
+ *
+ * Shown only when the H5P activity module is enabled; every tool applies the activity's own
+ * visibility and review capability checks.
+ */
 class hvp_module extends module_base {
     /** @var string Tool namespace prefix. */
-    protected string $module_name = 'hvp';
+    protected string $module_name = 'hvp'; // phpcs:ignore moodle.NamingConventions.ValidVariableName.MemberNameUnderscore
 
+    /**
+     * Register the tools of this module.
+     */
     protected function register_tools(): void {
         $cap = 'mod_h5pactivity';
 
@@ -51,13 +58,15 @@ class hvp_module extends module_base {
         $this->register_tool('searchContent', [
             'description'         => 'Search H5P activities by name',
             'input_schema'        => ['type' => 'object', 'required' => ['search'],
-                'properties' => ['search' => ['type' => 'string'], 'courseid' => ['type' => 'integer'], 'limit' => ['type' => 'integer']]],
+                'properties' => ['search' => ['type' => 'string'], 'courseid' => ['type' => 'integer'],
+                    'limit' => ['type' => 'integer']]],
             'required_scope' => 'read', 'requires_capability' => $cap,
         ]);
         $this->register_tool('getContentByType', [
             'description'         => 'List content-bank H5P items of a given content type',
             'input_schema'        => ['type' => 'object', 'required' => ['contenttype'],
-                'properties' => ['contenttype' => ['type' => 'string', 'description' => 'e.g. contenttype_h5p'], 'limit' => ['type' => 'integer']]],
+                'properties' => ['contenttype' => ['type' => 'string', 'description' => 'e.g. contenttype_h5p'],
+                    'limit' => ['type' => 'integer']]],
             'required_scope' => 'read', 'requires_capability' => $cap,
         ]);
         $this->register_tool('listContentTypes', [
@@ -176,7 +185,14 @@ class hvp_module extends module_base {
         }
     }
 
-    protected function execute_getContentByCourse(array $params, array $context = []): array {
+    /**
+     * Tool getContentByCourse: list H5P interactive-content activities in a course.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getcontentbycourse(array $params, array $context = []): array {
         global $DB;
         $courseid = $this->clean_required($params, 'courseid', PARAM_INT);
         $userid = (int) ($context['userid'] ?? 0);
@@ -199,7 +215,14 @@ class hvp_module extends module_base {
         ], $rows));
     }
 
-    protected function execute_getContent(array $params, array $context = []): array {
+    /**
+     * Tool getContent: get an H5P activity configuration.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getcontent(array $params, array $context = []): array {
         $id = $this->clean_required($params, 'h5pactivityid', PARAM_INT);
         [$a, $cm] = $this->activity_for($id, (int) ($context['userid'] ?? 0));
         return [
@@ -210,7 +233,14 @@ class hvp_module extends module_base {
         ];
     }
 
-    protected function execute_searchContent(array $params, array $context = []): array {
+    /**
+     * Tool searchContent: search H5P activities by name.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_searchcontent(array $params, array $context = []): array {
         global $DB;
         $search = $this->clean_required($params, 'search', PARAM_TEXT);
         $courseid = (int) $this->clean_optional($params, 'courseid', PARAM_INT, 0);
@@ -243,7 +273,14 @@ class hvp_module extends module_base {
         return $out;
     }
 
-    protected function execute_getContentByType(array $params, array $context = []): array {
+    /**
+     * Tool getContentByType: list content-bank H5P items of a given content type.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getcontentbytype(array $params, array $context = []): array {
         global $DB;
         $type = $this->clean_required($params, 'contenttype', PARAM_TEXT);
         $limit = max(1, (int) $this->clean_optional($params, 'limit', PARAM_INT, 50));
@@ -264,7 +301,8 @@ class hvp_module extends module_base {
             if (!$ctxok[$cid]) {
                 continue;
             }
-            // Native content::is_view_allowed(): own, public, or viewunlistedcontent.
+            // Same rule as the content bank's own view check: own items, public items,
+            // or the capability to view unlisted content.
             $public = (int) ($r->visibility ?? 1) === 1;
             if (
                 !$public && (int) $r->usercreated !== $userid
@@ -303,7 +341,14 @@ class hvp_module extends module_base {
         return $ctx->contextlevel == CONTEXT_SYSTEM;
     }
 
-    protected function execute_listContentTypes(array $params, array $context = []): array {
+    /**
+     * Tool listContentTypes: list installed runnable H5P content-type libraries.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_listcontenttypes(array $params, array $context = []): array {
         global $DB;
         $rows = $DB->get_records(
             'h5p_libraries',
@@ -317,7 +362,15 @@ class hvp_module extends module_base {
         ], $rows));
     }
 
-    protected function execute_getContentParameters(array $params, array $context = []): array {
+    /**
+     * Tool getContentParameters: get the raw H5P parameters (jsoncontent) of a deployed H5P content
+     * record. .
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getcontentparameters(array $params, array $context = []): array {
         global $DB;
         $userid = (int) ($context['userid'] ?? 0);
         $activityid = (int) $this->clean_optional($params, 'h5pactivityid', PARAM_INT, 0);
@@ -399,7 +452,14 @@ class hvp_module extends module_base {
         }
     }
 
-    protected function execute_getContentEmbedCode(array $params, array $context = []): array {
+    /**
+     * Tool getContentEmbedCode: get the view/embed URL of an H5P activity.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getcontentembedcode(array $params, array $context = []): array {
         global $CFG;
         $id = $this->clean_required($params, 'h5pactivityid', PARAM_INT);
         [, $cm] = $this->activity_for($id, (int) ($context['userid'] ?? 0));
@@ -407,11 +467,19 @@ class hvp_module extends module_base {
         return [
             'h5pactivityid' => $id,
             'view_url' => $viewurl,
-            'embed_code' => '<iframe src="' . $viewurl . '&embed=1" width="100%" height="600" frameborder="0" allowfullscreen></iframe>',
+            'embed_code' => '<iframe src="' . $viewurl . '&embed=1" width="100%" height="600" frameborder="0"'
+                . ' allowfullscreen></iframe>',
         ];
     }
 
-    protected function execute_getContentResults(array $params, array $context = []): array {
+    /**
+     * Tool getContentResults: aggregate attempt results for an H5P activity.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getcontentresults(array $params, array $context = []): array {
         global $DB;
         $id = $this->clean_required($params, 'h5pactivityid', PARAM_INT);
         $limit = max(1, (int) $this->clean_optional($params, 'limit', PARAM_INT, 100));
@@ -448,7 +516,14 @@ class hvp_module extends module_base {
         return ['h5pactivityid' => $id, 'scope' => $mode, 'attempts' => $out, 'count' => count($out)];
     }
 
-    protected function execute_getUserAttempts(array $params, array $context = []): array {
+    /**
+     * Tool getUserAttempts: list a user attempts on an H5P activity.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getuserattempts(array $params, array $context = []): array {
         global $DB;
         $id = $this->clean_required($params, 'h5pactivityid', PARAM_INT);
         $targetuser = (int) $this->clean_required($params, 'userid', PARAM_INT);
@@ -468,7 +543,14 @@ class hvp_module extends module_base {
         ], $rows));
     }
 
-    protected function execute_getAttemptDetails(array $params, array $context = []): array {
+    /**
+     * Tool getAttemptDetails: get a single H5P attempt with its per-interaction results.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getattemptdetails(array $params, array $context = []): array {
         global $DB;
         $attemptid = $this->clean_required($params, 'attemptid', PARAM_INT);
         $userid = (int) ($context['userid'] ?? 0);
@@ -505,7 +587,14 @@ class hvp_module extends module_base {
         ];
     }
 
-    protected function execute_getCourseAnalytics(array $params, array $context = []): array {
+    /**
+     * Tool getCourseAnalytics: aggregate H5P engagement analytics across a course.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_getcourseanalytics(array $params, array $context = []): array {
         global $DB;
         $courseid = $this->clean_required($params, 'courseid', PARAM_INT);
         $userid = (int) ($context['userid'] ?? 0);
@@ -547,7 +636,14 @@ class hvp_module extends module_base {
         ];
     }
 
-    protected function execute_exportContent(array $params, array $context = []): array {
+    /**
+     * Tool exportContent: get the downloadable .h5p package URL for an H5P activity.
+     *
+     * @param array $params  Tool arguments (validated against the tool's input schema).
+     * @param array $context Request context (userid, scope, client).
+     * @return array Tool result.
+     */
+    protected function execute_exportcontent(array $params, array $context = []): array {
         $id = $this->clean_required($params, 'h5pactivityid', PARAM_INT);
         [, $cm] = $this->activity_for($id, (int) ($context['userid'] ?? 0));
         $ctx = \context_module::instance($cm->id);

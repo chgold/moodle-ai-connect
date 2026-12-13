@@ -25,10 +25,11 @@
 define('NO_MOODLE_COOKIES', true);
 define('AJAX_SCRIPT', true);
 
-// Early auth gate — must run before Moodle init to prevent redirect-to-login
+// Early auth gate — must run before Moodle init to prevent redirect-to-login.
+// phpcs:ignore moodle.Files.MoodleInternal.MoodleInternalGlobalState -- Bearer check before Moodle starts, so an API call never gets a login redirect.
 (function () {
-    $auth_header = isset($_SERVER['HTTP_AUTHORIZATION']) ? $_SERVER['HTTP_AUTHORIZATION'] : '';
-    if (strncmp($auth_header, 'Bearer ', 7) !== 0) {
+    $authheader = isset($_SERVER['HTTP_AUTHORIZATION']) ? $_SERVER['HTTP_AUTHORIZATION'] : '';
+    if (strncmp($authheader, 'Bearer ', 7) !== 0) {
         http_response_code(401);
         header('Content-Type: application/json; charset=utf-8');
         header('WWW-Authenticate: Bearer realm="AI Connect"');
@@ -123,7 +124,7 @@ try {
     ], true) || isset($result['confirmation']);
     grant_policy::send_response_headers($isconfirmation);
 
-    // user-confirm-v1: a gated tool answers 202 with the pending-action envelope.
+    // User confirmation (user-confirm-v1): a gated tool answers 202 with the pending-action envelope.
     if (($result['error'] ?? '') === 'confirmation_required' && isset($result['envelope'])) {
         http_response_code(202);
         echo json_encode($result['envelope'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
