@@ -179,7 +179,7 @@ try {
     $r = $rpc(null, 'initialize', ['protocolVersion' => '2025-06-18']);
     $wa = $r['h']['www-authenticate'] ?? '';
     $check('no token → 401 + resource_metadata + scope', $r['code'] === 401
-        && strpos($wa, 'resource_metadata="' . $prmurl . '"') !== false && strpos($wa, 'scope="read write delete"') !== false, $r['code'] . ' ' . $wa);
+        && strpos($wa, 'resource_metadata="' . $prmurl . '"') !== false && strpos($wa, 'scope="read write"') !== false, $r['code'] . ' ' . $wa);
     $r = $rpc('mcp_bogus_' . bin2hex(random_bytes(6)), 'tools/list');
     $check('bogus token → 401 invalid_token', $r['code'] === 401 && strpos($r['h']['www-authenticate'] ?? '', 'invalid_token') !== false, $r['code']);
     $r = $http('POST', $mcpurl . '?token=' . rawurlencode($full), ['Content-Type' => 'application/json'],

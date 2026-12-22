@@ -219,11 +219,11 @@ class mcp_server {
         $out = [];
         foreach ($registry->get_all_tools('read write') as $d) {
             $name = (string) ($d['name'] ?? '');
-            $scope = $registry->get_tool_scope($name) ?? 'write';
-            if ($name === '' || !tool_gateway::scope_allows($scope, (string) $this->auth['scope'])) {
+            $declared = $registry->get_tool_scope($name) ?? 'write';
+            if ($name === '' || !tool_gateway::scope_allows($declared, (string) $this->auth['scope'])) {
                 continue;
             }
-            $out[$name] = self::tool_definition($d, $scope);
+            $out[$name] = self::tool_definition($d, $declared);
         }
         ksort($out, SORT_STRING);
         return array_values($out);
@@ -236,14 +236,16 @@ class mcp_server {
      * @param string $scope Required scope.
      * @return array
      */
-    public static function tool_definition(array $d, string $scope): array {
-        $read = $scope === 'read';
+    public static function tool_definition(array $d, string $declared): array {
+        $read = $declared === 'read';
+        // The scope a token needs: Moodle has read and write (write admits delete and admin tools as well).
+        $scope = $read ? 'read' : 'write';
         $gated = !empty($d['confirmation']);
         $title = self::title_of((string) $d['name']);
         $annotations = [
             'title'           => $title,
             'readOnlyHint'    => $read,
-            'destructiveHint' => !$read && ($gated || in_array($scope, ['delete', 'admin'], true)),
+            'destructiveHint' => !$read && ($gated || in_array($declared, ['delete', 'admin'], true)),
             'openWorldHint'   => false,
         ];
         if ($read) {
@@ -417,8 +419,7 @@ class mcp_server {
         }
         if ($code === 'insufficient_scope') {
             // Step-up: the consent screen can grant this scope to this user.
-            $required = (string) (tool_gateway::tool_scope($name) ?? 'write');
-            $required = $required === 'read' ? 'write' : $required;
+            $required = 'write';
             $out['WWW-Authenticate'] = 'Bearer error="insufficient_scope", scope="' . $required . '", resource_metadata="'
                 . mcp_metadata::prm_url() . '", error_description="This tool needs the ' . $required . ' permission"';
             return self::http(403, $out, self::rpc_error($id, -32000, $res['message'] !== '' ? $res['message'] : 'insufficient_scope',

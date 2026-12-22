@@ -141,7 +141,6 @@ $string['apps_fact_token'] = 'Access token URL:';
 $string['apps_heading'] = 'AI Connect Approved apps';
 $string['apps_intro'] = 'Apps that sign in with OAuth but cannot introduce themselves - for example n8n - must be approved here first. The app connects to the MCP address, the user signs in to Moodle and approves, and the app then acts only as that user, with that user\'s permissions. Nothing else changes: risky actions still wait for the user\'s confirmation.';
 $string['apps_none'] = 'No approved apps yet.';
-$string['apps_scope_delete'] = 'delete - delete (still confirmed by the user)';
 $string['apps_scope_read'] = 'read - read courses, grades and content';
 $string['apps_scope_write'] = 'write - create and change';
 $string['apps_secret_once'] = 'The secret is shown only this once. Only a hash of it is stored.';

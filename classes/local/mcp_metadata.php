@@ -39,8 +39,11 @@ namespace local_aiconnect\local;
  * Spec: NATIVE-MCP-ENDPOINT-SPEC.md §2, §4 (same shape as the XenForo core 1.3.0+).
  */
 class mcp_metadata {
-    /** @var string[] Scopes this server issues. */
-    public const SCOPES = ['read', 'write', 'delete'];
+    /**
+     * @var string[] Scopes this server issues. Moodle has two levels: read, and write for every other tool (delete and
+     * admin tools included — module_base::execute_tool() admits any non-read tool with write).
+     */
+    public const SCOPES = ['read', 'write'];
 
     /**
      * A setting of local_aiconnect.
