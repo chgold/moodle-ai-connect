@@ -72,7 +72,7 @@ class mcp_server {
     /**
      * Create the server.
      *
-     * @param callable|null $actas Switch to the token owner (mcp.php passes \core\session\manager::set_user()).
+     * @param callable|null $actas Switch to the token owner (mcp.php passes the core session switch).
      */
     public function __construct(?callable $actas = null) {
         $this->actas = $actas;
