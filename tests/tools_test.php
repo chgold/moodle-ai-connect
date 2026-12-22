@@ -46,6 +46,9 @@ final class tools_test extends \advanced_testcase {
      * Pro tools require write scope.
      */
     public function test_pro_tool_blocked_without_write_scope(): void {
+        if (!\core_component::get_component_directory('local_aiconnectteacher')) {
+            $this->markTestSkipped('Needs the Teacher add-on (local_aiconnectteacher), which provides moodle.enrollUser.');
+        }
         $this->resetAfterTest();
         set_config('edition', 'pro', 'local_aiconnect');
 
@@ -125,6 +128,9 @@ final class tools_test extends \advanced_testcase {
      * moodle.enrollUser actually enrols when write scope is granted.
      */
     public function test_enroll_user_with_write_scope(): void {
+        if (!\core_component::get_component_directory('local_aiconnectteacher')) {
+            $this->markTestSkipped('Needs the Teacher add-on (local_aiconnectteacher), which provides moodle.enrollUser.');
+        }
         $this->resetAfterTest();
         set_config('edition', 'pro', 'local_aiconnect');
         $gen = $this->getDataGenerator();

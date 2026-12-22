@@ -53,6 +53,9 @@ final class manifest_test extends \advanced_testcase {
      * add-on's tools (the count grows with each add-on; it was 12 in 2026-07).
      */
     public function test_manifest_lists_twelve_tools(): void {
+        if (!\core_component::get_component_directory('local_aiconnectteacher')) {
+            $this->markTestSkipped('Needs the Teacher add-on (local_aiconnectteacher), which provides moodle.enrollUser.');
+        }
         $this->resetAfterTest();
         set_config('edition', 'pro', 'local_aiconnect');
 

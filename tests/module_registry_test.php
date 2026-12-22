@@ -49,6 +49,9 @@ final class module_registry_test extends \advanced_testcase {
      * With Pro edition, the registry lists core + every installed Pro add-on (was 12 in 2026-07).
      */
     public function test_pro_edition_registry_lists_twelve_tools(): void {
+        if (!\core_component::get_component_directory('local_aiconnectteacher')) {
+            $this->markTestSkipped('Needs the Teacher add-on (local_aiconnectteacher), which provides moodle.enrollUser.');
+        }
         $this->resetAfterTest();
         module_registry::reset_callbacks();
         set_config('edition', 'pro', 'local_aiconnect');
