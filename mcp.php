@@ -70,7 +70,12 @@ if (!isset($headers['authorization']) && function_exists('getallheaders')) {
 
 try {
     $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
-    $answer = (new mcp_server())->handle($method, $headers, $method === 'POST' ? (string) file_get_contents('php://input') : '');
+    // The token owner becomes the active user only here, in this NO_MOODLE_COOKIES script (SEC-20).
+    $actas = static function (int $userid): void {
+        \core\session\manager::set_user(get_complete_user_data('id', $userid));
+    };
+    $body = $method === 'POST' ? (string) file_get_contents('php://input') : '';
+    $answer = (new mcp_server($actas))->handle($method, $headers, $body);
 } catch (\Throwable $e) {
     debugging('local_aiconnect mcp error: ' . $e->getMessage(), DEBUG_DEVELOPER);
     $answer = mcp_server::http(500, [], mcp_server::rpc_error(null, -32603, 'Internal error.'));

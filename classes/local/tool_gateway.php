@@ -70,18 +70,54 @@ class tool_gateway {
      * @param array  $args    Tool arguments.
      * @param string $channel Audit channel: rest | mcp.
      * @param array  $headers Confirmation v2 request headers (grant_token, confirm_secret, confirm_decision, remember).
+     * @param callable|null $actas Makes the token owner the active Moodle user (passed by the NO_MOODLE_COOKIES entry
+     *                             script — tools.php / mcp.php — so a token never becomes a browser session, SEC-20).
      * @return array status (HTTP), body (REST JSON body), result (the tool's array), kind (success | pending | error),
      *               error (code), message, audit_id.
      */
-    public static function call(array $auth, string $tool, array $args, string $channel, array $headers = []): array {
+    public static function call(
+        array $auth,
+        string $tool,
+        array $args,
+        string $channel,
+        array $headers = [],
+        ?callable $actas = null
+    ): array {
         $over = auth_middleware::consume_token_rate((string) $auth['token']);
         if ($over !== null) {
             $out = self::answer(429, $over, [], 'error', 'rate_limit_exceeded', 'Rate limit exceeded');
             return self::audited($out, $auth, $tool, $channel);
         }
 
-        // Establish the token owner as the active Moodle user (NO_MOODLE_COOKIES leaves $USER as guest).
-        \core\session\manager::set_user(get_complete_user_data('id', $auth['userid']));
+        // An unknown tool answers as the registry does (no user switch needed).
+        if (self::tool_scope($tool) === null) {
+            $result = ['error' => 'tool_not_found', 'message' => str_contains($tool, '.')
+                ? "Unknown tool: {$tool}" : "Invalid tool name: {$tool}"];
+            $out = self::answer(
+                404,
+                ['success' => false, 'data' => $result],
+                $result,
+                'error',
+                'tool_not_found',
+                $result['message']
+            );
+            return self::audited($out, $auth, $tool, $channel);
+        }
+
+        // The token owner becomes the active Moodle user (NO_MOODLE_COOKIES leaves $USER as guest). Without the entry
+        // script's switch nothing runs (fail closed).
+        if ($actas === null) {
+            $out = self::answer(
+                500,
+                ['error' => 'server_error', 'message' => 'Internal server error'],
+                [],
+                'error',
+                'server_error',
+                'Internal server error'
+            );
+            return self::audited($out, $auth, $tool, $channel);
+        }
+        $actas((int) $auth['userid']);
 
         $controller = new tools_controller();
         $result = $controller->execute($tool, $args, (int) $auth['userid'], (string) $auth['scope'], [

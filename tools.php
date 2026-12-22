@@ -108,7 +108,10 @@ try {
         'confirm_secret'   => $servioheader(grant_policy::HEADER_SECRET),
         'confirm_decision' => $servioheader(grant_policy::HEADER_DECISION),
         'remember'         => $servioheader(grant_policy::HEADER_REMEMBER),
-    ]);
+    ], static function (int $userid): void {
+        // The token owner becomes the active user only here, in this NO_MOODLE_COOKIES script (SEC-20).
+        \core\session\manager::set_user(get_complete_user_data('id', $userid));
+    });
     if ($res['status'] === 429) {
         http::json_exit(429, $res['body']);
     }

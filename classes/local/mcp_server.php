@@ -66,6 +66,18 @@ class mcp_server {
     /** @var array Token of the current request (validate_bearer() result). */
     private array $auth = [];
 
+    /** @var callable|null Makes the token owner the active user (from the NO_MOODLE_COOKIES entry script mcp.php). */
+    private $actas;
+
+    /**
+     * Create the server.
+     *
+     * @param callable|null $actas Switch to the token owner (mcp.php passes \core\session\manager::set_user()).
+     */
+    public function __construct(?callable $actas = null) {
+        $this->actas = $actas;
+    }
+
     /**
      * Handle one HTTP request to the MCP endpoint.
      *
@@ -407,7 +419,7 @@ class mcp_server {
             'confirm_secret'   => $hdr(grant_policy::HEADER_SECRET),
             'confirm_decision' => $hdr(grant_policy::HEADER_DECISION),
             'remember'         => $hdr(grant_policy::HEADER_REMEMBER),
-        ]);
+        ], $this->actas);
         $out = $cors;
         $auditid = (string) $res['audit_id'];
         if ($auditid !== '') {
