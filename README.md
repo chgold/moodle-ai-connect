@@ -121,6 +121,29 @@ Defined in `db/access.php`:
 | `POST` | `/local/aiconnect/tools.php` | Same, with `?tool=` query parameter |
 | `GET`  | `/local/aiconnect/confirmations.php?id={confirmation_id}` | Status (and, once, the result) of an action waiting for the user — Bearer token of the same user |
 | `GET`/`POST` | `/local/aiconnect/aiactions.php` | **AI actions** page: the signed-in user confirms or rejects what an agent asked (session + `sesskey`; a request with an `Authorization` header is refused) |
+| `POST` | `/local/aiconnect/mcp.php` | **Remote MCP endpoint** (2.4.0) — JSON-RPC, Bearer token in the `Authorization` header only; without a token `401` + `WWW-Authenticate: Bearer resource_metadata=…` |
+| `GET`  | `/local/aiconnect/mcp.php/.well-known/oauth-protected-resource` | RFC 9728 Protected Resource Metadata (public) |
+| `GET`  | `/local/aiconnect/oauth.php/.well-known/oauth-authorization-server` | RFC 8414 Authorization Server Metadata (also `…/openid-configuration`); issuer = `/local/aiconnect/oauth.php`, authorization endpoint `…/oauth.php/authorize` |
+| `GET`/`POST` | `/local/aiconnect/admin/apps.php` | **Approved apps** (administrators): OAuth apps such as n8n allowed to connect |
+
+### Remote MCP endpoint (2.4.0)
+
+Paste **`https://your-moodle/local/aiconnect/mcp.php`** into Claude (Settings → Connectors → Add custom connector), ChatGPT
+or any MCP client. The client gets "401 sign-in needed", opens Moodle's own consent page, the user signs in and approves,
+and every tool then runs as that user with that user's Moodle capabilities — the same path as the tool endpoint (scope,
+rate limit, user confirmation, standing permissions, the tool's own checks). A tool that needs the user's confirmation
+answers "pending confirmation" with the link to the AI actions page; it never runs from MCP. MCP 2026-07-28 (stateless) and
+the 2025 versions (`initialize`), JSON only, no sessions. Clients that identify themselves with a Client ID Metadata
+Document (Claude) need no setup: the document is read safely (https on port 443, public addresses only, no redirect, 5 s,
+64 KB) and only its own callback addresses are accepted. Needs PATH_INFO ("slash arguments") on the web server, as Moodle
+itself does.
+
+**Approved apps** (Site administration → Plugins → Local plugins → AI Connect Approved apps): apps such as n8n that sign in
+with OAuth but cannot introduce themselves. Enter the exact callback URL(s) (https; http only on 127.0.0.1 / localhost) and
+the permission levels; optionally create a client secret (shown once, only a hash is stored). In n8n use the "MCP OAuth2
+API" credential: Authorization URL `…/local/aiconnect/oauth.php/authorize`, Access Token URL `…/local/aiconnect/oauth.php`,
+PKCE on. Deleting an app stops all its connections at once. Settings: endpoint on/off, CIMD on/off, allowed CIMD hosts,
+allowed browser origins.
 
 ---
 

@@ -43,6 +43,7 @@ use context_system;
  *  - local_aiconnect_ratelimits     (keyed by token, removed with the user's tokens)
  *  - local_aiconnect_token_registry (user_id, ip_address, last_used_ip, last_used_ua, revoked_by)
  *  - local_aiconnect_blocked        (userid, blockedby)
+ *  - local_aiconnect_audit          (user_id) — 2.4.0 tool-call log
  *
  * Fields that record an admin acting on another user (registry.revoked_by,
  * blocked.blockedby) belong to that admin too: they are exported as actions
@@ -130,6 +131,16 @@ class provider implements
             'timecreated' => 'privacy:metadata:local_aiconnect_pending:timecreated',
         ], 'privacy:metadata:local_aiconnect_conflog');
 
+        // 2.4.0: one row per tool call (REST + MCP); no arguments, no results.
+        $collection->add_database_table('local_aiconnect_audit', [
+            'user_id'     => 'privacy:metadata:local_aiconnect_audit:user_id',
+            'client_id'   => 'privacy:metadata:local_aiconnect_audit:client_id',
+            'channel'     => 'privacy:metadata:local_aiconnect_audit:channel',
+            'tool'        => 'privacy:metadata:local_aiconnect_audit:tool',
+            'outcome'     => 'privacy:metadata:local_aiconnect_audit:outcome',
+            'timecreated' => 'privacy:metadata:local_aiconnect_audit:timecreated',
+        ], 'privacy:metadata:local_aiconnect_audit');
+
         // The AI assistant the user connected: it receives, at its own request and only with the
         // user's own Moodle permissions, the data of the tools it calls.
         $collection->add_external_location_link('aiassistant', [
@@ -174,6 +185,7 @@ class provider implements
             || $DB->record_exists('local_aiconnect_grant', ['userid' => $userid])
             || $DB->record_exists('local_aiconnect_conflog', ['userid' => $userid])
             || $DB->record_exists('local_aiconnect_conflog', ['actorid' => $userid])
+            || $DB->record_exists('local_aiconnect_audit', ['user_id' => $userid])
         ) {
             $list->add_system_context();
         }
@@ -202,6 +214,7 @@ class provider implements
         $userlist->add_from_sql('userid', 'SELECT DISTINCT userid FROM {local_aiconnect_autonomy}', []);
         $userlist->add_from_sql('userid', 'SELECT DISTINCT userid FROM {local_aiconnect_grant}', []);
         $userlist->add_from_sql('userid', 'SELECT DISTINCT userid FROM {local_aiconnect_conflog}', []);
+        $userlist->add_from_sql('user_id', 'SELECT DISTINCT user_id FROM {local_aiconnect_audit}', []);
         $userlist->add_from_sql(
             'actorid',
             'SELECT DISTINCT actorid FROM {local_aiconnect_conflog} WHERE actorid IS NOT NULL AND actorid > 0',
@@ -355,6 +368,16 @@ class provider implements
             }
             $writer->export_data(['local_aiconnect', 'ai_actions_log'], (object) ['events' => $out]);
         }
+
+        $calls = $DB->get_records('local_aiconnect_audit', ['user_id' => $userid], 'timecreated ASC, id ASC');
+        if ($calls) {
+            $out = [];
+            foreach ($calls as $c) {
+                $out[] = (object) ['tool' => $c->tool, 'client_id' => $c->client_id, 'channel' => $c->channel,
+                    'outcome' => $c->outcome, 'timecreated' => transform::datetime($c->timecreated)];
+            }
+            $writer->export_data(['local_aiconnect', 'ai_tool_calls'], (object) ['calls' => $out]);
+        }
     }
 
     /**
@@ -376,6 +399,7 @@ class provider implements
         $DB->delete_records('local_aiconnect_autonomy', []);
         $DB->delete_records('local_aiconnect_grant', []);
         $DB->delete_records('local_aiconnect_conflog', []);
+        $DB->delete_records('local_aiconnect_audit', []);
     }
 
     /**
@@ -430,6 +454,7 @@ class provider implements
         $DB->delete_records_select('local_aiconnect_grant', "userid $insql", $params);
         $DB->delete_records_select('local_aiconnect_conflog', "userid $insql", $params);
         $DB->set_field_select('local_aiconnect_conflog', 'actorid', null, "actorid $insql", $params);
+        $DB->delete_records_select('local_aiconnect_audit', "user_id $insql", $params);
 
         $DB->set_field_select('local_aiconnect_token_registry', 'revoked_by', null, "revoked_by $insql", $params);
         $DB->set_field_select('local_aiconnect_blocked', 'blockedby', null, "blockedby $insql", $params);

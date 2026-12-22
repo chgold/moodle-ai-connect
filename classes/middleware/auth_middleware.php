@@ -41,39 +41,59 @@ class auth_middleware {
     /**
      * Require a valid `Authorization: Bearer <token>` header.
      *
+     * Exits with the JSON error of the REST tool endpoint when the token is missing, invalid or its user is blocked.
+     *
      * @return array{userid:int,scope:string,token:string,clientid:string} Caller identity.
      */
     public static function require_bearer(): array {
-        global $DB;
-
         $headers = function_exists('getallheaders') ? getallheaders() : [];
         $header  = $headers['Authorization'] ?? $headers['authorization'] ?? '';
+        $auth = self::validate_bearer((string) $header);
+        if (!$auth['ok']) {
+            if ($auth['status'] === 401 && $auth['error'] === 'unauthorized') {
+                header('WWW-Authenticate: Bearer realm="AI Connect"');
+            }
+            http::json_exit($auth['status'], ['error' => $auth['error'], 'message' => $auth['message']]);
+        }
+        unset($auth['ok']);
+        return $auth;
+    }
+
+    /**
+     * Check an Authorization header value without exiting (REST tool endpoint and the native MCP endpoint).
+     *
+     * Only the header is read — never a ?token= query parameter. On success the token's last use is recorded.
+     *
+     * @param string $header Value of the Authorization header.
+     * @return array ok=true + userid, scope, token, clientid; or ok=false + status (401/403), error, message,
+     *               token_sent.
+     */
+    public static function validate_bearer(string $header): array {
+        global $DB;
 
         if (!str_starts_with($header, 'Bearer ')) {
-            header('WWW-Authenticate: Bearer realm="AI Connect"');
-            http::json_exit(401, ['error' => 'unauthorized', 'message' => 'Bearer token required']);
+            return ['ok' => false, 'status' => 401, 'error' => 'unauthorized', 'message' => 'Bearer token required',
+                'token_sent' => false];
         }
 
         $token = trim(substr($header, 7));
-        $rec = $DB->get_record('local_aiconnect_tokens', [
+        $rec = $token === '' ? false : $DB->get_record('local_aiconnect_tokens', [
             'token' => $token, 'tokentype' => 'access', 'revoked' => 0,
         ]);
 
-        if (!$rec || time() > (int) $rec->expiry) {
-            http::json_exit(401, ['error' => 'invalid_token', 'message' => 'Token expired or revoked']);
-        }
-
-        if (token_registry::is_revoked($token)) {
-            http::json_exit(401, ['error' => 'invalid_token', 'message' => 'Token expired or revoked']);
+        if (!$rec || time() > (int) $rec->expiry || token_registry::is_revoked($token)) {
+            return ['ok' => false, 'status' => 401, 'error' => 'invalid_token', 'message' => 'Token expired or revoked',
+                'token_sent' => true];
         }
 
         // Block check — must happen after token validation so we know the user id.
         if (user_blocking::is_user_blocked((int) $rec->userid)) {
-            http::json_exit(403, ['error' => 'user_blocked', 'message' => 'User is blocked from API access']);
+            return ['ok' => false, 'status' => 403, 'error' => 'user_blocked', 'message' => 'User is blocked from API access',
+                'token_sent' => true];
         }
 
         // Best-effort: update last_used_at, last_used_ip, last_used_ua.
-        $headers = $headers ?? [];
+        $headers = function_exists('getallheaders') ? getallheaders() : [];
         $ip = getremoteaddr() ?: null;
         $ua = $headers['User-Agent'] ?? $headers['user-agent'] ?? null;
         token_registry::touch_last_used($token, $ip ?: null, $ua ?: null);
@@ -84,11 +104,26 @@ class auth_middleware {
         }
 
         return [
-            'userid' => (int) $rec->userid,
-            'scope'  => (string) $rec->scope,
-            'token'  => $token,
+            'ok'       => true,
+            'userid'   => (int) $rec->userid,
+            'scope'    => (string) $rec->scope,
+            'token'    => $token,
             'clientid' => (string) ($rec->client_id ?? ''),
         ];
+    }
+
+    /**
+     * Count one tool call against the token's rate limit without exiting.
+     *
+     * @param string $token Bearer token of the caller.
+     * @return array|null Null when allowed; the 429 payload when the cap is reached.
+     */
+    public static function consume_token_rate(string $token): ?array {
+        return self::consume_window(
+            $token,
+            (int) (get_config('local_aiconnect', 'ratelimit_minute') ?: self::DEFAULT_MINUTE_LIMIT),
+            (int) (get_config('local_aiconnect', 'ratelimit_hour') ?: self::DEFAULT_HOUR_LIMIT)
+        );
     }
 
     /**

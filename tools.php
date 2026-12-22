@@ -43,6 +43,7 @@ require(__DIR__ . '/bootstrap.php');
 use local_aiconnect\controller\tools_controller;
 use local_aiconnect\lib\http;
 use local_aiconnect\local\grant_policy;
+use local_aiconnect\local\tool_gateway;
 use local_aiconnect\middleware\auth_middleware;
 
 http::send_cors_headers();
@@ -61,14 +62,6 @@ if ($method !== 'POST' && $method !== 'GET') {
 
 try {
     $auth = auth_middleware::require_bearer();
-    auth_middleware::check_rate_limit($auth['token']);
-
-    // Establish the token owner as the active Moodle user. NO_MOODLE_COOKIES
-    // leaves $USER as guest (id 0), so any tool that calls a Moodle core API
-    // with a built-in require_capability() check (e.g. assign::save_grade →
-    // mod/assign:grade) would be evaluated against the guest user and fail
-    // with "you do not have permission", even for an admin token holder.
-    \core\session\manager::set_user(get_complete_user_data('id', $auth['userid']));
 
     $tool = required_param('tool', PARAM_RAW_TRIMMED);
     $controller = new tools_controller();
@@ -108,58 +101,24 @@ try {
         $key = 'HTTP_' . strtoupper(str_replace('-', '_', $name));
         return substr(trim((string) ($_SERVER[$key] ?? '')), 0, 512);
     };
-    $result = $controller->execute($tool, $body, $auth['userid'], $auth['scope'], [
-        'clientid'         => $auth['clientid'] ?? '',
-        'tokenprefix'      => substr((string) $auth['token'], 0, 16),
-        'http'             => true,
+    // 2.4.0: the one tool-call path shared with the MCP endpoint (rate limit, the token owner as the active user,
+    // the tool with its confirmation gate, the audit row).
+    $res = tool_gateway::call($auth, $tool, $body, 'rest', [
         'grant_token'      => $servioheader(grant_policy::HEADER_GRANT),
         'confirm_secret'   => $servioheader(grant_policy::HEADER_SECRET),
         'confirm_decision' => $servioheader(grant_policy::HEADER_DECISION),
         'remember'         => $servioheader(grant_policy::HEADER_REMEMBER),
     ]);
+    if ($res['status'] === 429) {
+        http::json_exit(429, $res['body']);
+    }
     // X-Servio-Confirm-Secret / X-Servio-Grant / -Expires / -Status: headers only, never the JSON body.
-    $isconfirmation = isset($result['envelope']) || in_array((string) ($result['error'] ?? ''), [
-        'confirmation_secret_used', 'confirmation_secret_invalid', 'confirmation_secret_not_allowed',
-        'confirmation_mismatch', 'confirmation_rejected', 'confirmation_decision_invalid',
-    ], true) || isset($result['confirmation']);
-    grant_policy::send_response_headers($isconfirmation);
-
-    // User confirmation (user-confirm-v1): a gated tool answers 202 with the pending-action envelope.
-    if (($result['error'] ?? '') === 'confirmation_required' && isset($result['envelope'])) {
-        http_response_code(202);
-        echo json_encode($result['envelope'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        exit;
+    grant_policy::send_response_headers($res['confirmation']);
+    if ($res['audit_id'] !== '') {
+        header('X-Servio-Audit-Id: ' . $res['audit_id']);
     }
-
-    if (isset($result['error'])) {
-        $status = match ($result['error']) {
-            'tool_not_found'      => 404,
-            'insufficient_scope'  => 403,
-            'failed_dependency'   => 424,
-            'missing_param'       => 400,
-            'confirmation_not_found'   => 404,
-            'confirmation_mismatch'    => 409,
-            'confirmation_in_progress' => 409,
-            'confirmation_rejected'    => 410,
-            'confirmation_expired'     => 410,
-            'confirmation_unavailable' => 403,
-            'confirmation_secret_used'        => 409,
-            'confirmation_secret_invalid'     => 403,
-            'confirmation_secret_not_allowed' => 403,
-            'confirmation_decision_invalid'   => 400,
-            'core_update_required'     => 501,
-            default               => 400,
-        };
-        if (
-            isset($result['statusCode']) && is_int($result['statusCode'])
-                && $result['statusCode'] >= 400 && $result['statusCode'] < 600
-        ) {
-            $status = $result['statusCode'];
-        }
-        http_response_code($status);
-    }
-
-    echo json_encode(['success' => !isset($result['error']), 'data' => $result], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    http_response_code($res['status']);
+    echo json_encode($res['body'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 } catch (\moodle_exception $e) {
     http::json_exit(400, ['error' => 'invalid_request', 'message' => $e->getMessage()]);
 } catch (\Throwable $e) {

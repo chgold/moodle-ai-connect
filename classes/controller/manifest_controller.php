@@ -78,7 +78,8 @@ class manifest_controller {
         $clients = [];
         foreach ($records as $record) {
             $clientid = (string) ($record->client_id ?? '');
-            if ($clientid === '') {
+            // Approved apps (app-…) and CIMD rows (cimd-…) are not public clients anyone may use (2.4.0).
+            if ($clientid === '' || \local_aiconnect\local\cimd::is_reserved_id($clientid)) {
                 continue;
             }
             $clients[$clientid] = (string) ($record->client_name ?? $clientid);
@@ -102,7 +103,7 @@ class manifest_controller {
             'authorization_url'     => "$base/oauth.php?action=authorize",
             'token_url'             => "$base/oauth.php?action=token",
             'revocation_url'        => "$base/oauth.php?action=revoke",
-            'token_endpoint_auth_methods_supported' => ['client_secret_post'],
+            'token_endpoint_auth_methods_supported' => ['none', 'client_secret_basic', 'client_secret_post'],
             'scopes'                => [
                 'read'   => 'Read courses, grades, assignments',
                 'write'  => 'Manage enrollments, grades (Pro)',
@@ -133,6 +134,10 @@ class manifest_controller {
             'auth'  => $auth,
             'tools' => $tools,
         ];
+        // 2.4.0: native remote MCP endpoint (public, no secrets).
+        if (\local_aiconnect\local\mcp_metadata::enabled()) {
+            $manifest['mcp'] = \local_aiconnect\local\mcp_metadata::manifest_block();
+        }
         if ($confirmation !== null) {
             $manifest['confirmation'] = $confirmation;
             $manifest['instructions'] = \local_aiconnect\local\confirmation::INSTRUCTIONS;

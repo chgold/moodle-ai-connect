@@ -5,6 +5,39 @@ All notable changes to `local_aiconnect` are documented here. Format follows
 semantic versioning.
 
 
+## [2.4.0] — 2026-12-22 (not released yet)
+
+Includes 2.3.2.
+
+### Added
+- **Remote MCP endpoint** `/local/aiconnect/mcp.php`: one address to paste into Claude (Settings → Connectors → Add custom
+  connector), ChatGPT, n8n or any MCP client. The user signs in to Moodle and approves; every tool runs as that user with
+  that user's capabilities. MCP 2026-07-28 (stateless) and the 2025 versions (`initialize`), JSON only, no sessions.
+- **Same path as the tool endpoint**: an MCP call goes through exactly the same checks (token, user block, rate limit,
+  scope, user confirmation, standing permissions, the tool's own Moodle checks). A tool that needs the user's confirmation
+  answers "pending confirmation" with the AI actions link and never runs from MCP; newer clients open the page for the
+  user (URL elicitation), and their retry only reads the status.
+- **Approved apps** admin page: an administrator approves an app such as n8n (exact callback URLs, permission levels,
+  optional client secret shown once and stored only as a hash). Token endpoint client authentication `client_secret_basic`
+  and `client_secret_post`; a refresh may carry the client in the Basic header only. Deleting an app stops all its
+  connections at once. Approved apps are never listed in the public manifest.
+- Apps identified by a **Client ID Metadata Document** (Claude and other MCP clients) are accepted without setup; the
+  document is read safely (https/443, public addresses only, no redirect, 5 s, 64 KB). Can be switched off or limited to
+  a host list.
+- OAuth discovery: Protected Resource Metadata (RFC 9728), Authorization Server Metadata (RFC 8414 / OIDC shape) — S256
+  only, no dynamic client registration, revocation endpoint, `iss` in the authorization response (RFC 9207), `resource`
+  (RFC 8707) must be this site (else `invalid_target`). Path-style endpoints `oauth.php/authorize`, `/revoke`, `/token`.
+- Tool-call log `local_aiconnect_audit`: one row per call on the tool endpoint and the MCP endpoint (channel rest / mcp,
+  no arguments or results), id in the `X-Servio-Audit-Id` header, kept 90 days; covered by the privacy provider.
+
+### Changed
+- The authorize step checks the request (client, redirect address, PKCE, resource, scope) **before** asking the user to
+  sign in, so a refused request shows an error and never leads to a sign-in page.
+- A registered `http://127.0.0.1` / `localhost` callback is accepted (RFC 8252) — it still has to be registered exactly.
+
+### Upgrade
+- Database upgrade (2026122200): client columns, the tool-call log table, MCP settings.
+
 ## [2.3.2] — 2026-12-13 (not released yet)
 
 Preparation for the Moodle Marketplace review (no new tools, no schema change).

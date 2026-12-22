@@ -107,6 +107,12 @@ class http {
         if ($scheme === 'https') {
             return true;
         }
+        // 2.4.0: http on a loopback host (a tool on the same computer, RFC 8252 §7.3) — it must still be registered
+        // for the client (exact match + the loopback port rule).
+        $host = strtolower(trim((string) parse_url($uri, PHP_URL_HOST), '[]'));
+        if ($scheme === 'http' && in_array($host, ['127.0.0.1', '::1', 'localhost'], true)) {
+            return true;
+        }
 
         $force = (int) get_config('local_aiconnect', 'enforce_https') === 1;
         if ($force) {

@@ -50,6 +50,13 @@ if ($hassiteconfig) {
     ));
 
     $ADMIN->add('localplugins', new admin_externalpage(
+        'local_aiconnect_apps',
+        get_string('apps_heading', 'local_aiconnect'),
+        new moodle_url('/local/aiconnect/admin/apps.php'),
+        'moodle/site:config'
+    ));
+
+    $ADMIN->add('localplugins', new admin_externalpage(
         'local_aiconnect_emergency',
         get_string('admin_emergency_heading', 'local_aiconnect'),
         new moodle_url('/local/aiconnect/admin/emergency-revoke.php'),
@@ -160,5 +167,38 @@ if ($hassiteconfig) {
         get_string('ratelimit_hour_desc', 'local_aiconnect'),
         '1000',
         PARAM_INT
+    ));
+
+    // 2.4.0: native remote MCP endpoint.
+    $settings->add(new admin_setting_heading(
+        'local_aiconnect/mcp_heading',
+        get_string('mcp_heading', 'local_aiconnect'),
+        get_string('mcp_heading_desc', 'local_aiconnect', s(\local_aiconnect\local\mcp_metadata::endpoint_url()))
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        'local_aiconnect/mcp_enabled',
+        get_string('mcp_enabled', 'local_aiconnect'),
+        get_string('mcp_enabled_desc', 'local_aiconnect'),
+        1
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        'local_aiconnect/mcp_cimd_enabled',
+        get_string('mcp_cimd_enabled', 'local_aiconnect'),
+        get_string('mcp_cimd_enabled_desc', 'local_aiconnect'),
+        1
+    ));
+    $settings->add(new admin_setting_configtextarea(
+        'local_aiconnect/mcp_cimd_hosts',
+        get_string('mcp_cimd_hosts', 'local_aiconnect'),
+        get_string('mcp_cimd_hosts_desc', 'local_aiconnect'),
+        '',
+        PARAM_RAW_TRIMMED
+    ));
+    $settings->add(new admin_setting_configtextarea(
+        'local_aiconnect/mcp_origins',
+        get_string('mcp_origins', 'local_aiconnect'),
+        get_string('mcp_origins_desc', 'local_aiconnect'),
+        '',
+        PARAM_RAW_TRIMMED
     ));
 }

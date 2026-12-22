@@ -59,6 +59,12 @@ echo html_writer::tag('p', get_string('info_subtitle', 'local_aiconnect'), ['cla
 
 // Manifest URL.
 echo $OUTPUT->box_start('generalbox local-aiconnect-section');
+if (\local_aiconnect\local\mcp_metadata::enabled()) {
+    // 2.4.0: the one address to paste into Claude / ChatGPT / n8n.
+    echo $OUTPUT->heading(get_string('info_mcp', 'local_aiconnect'), 3);
+    echo html_writer::tag('pre', s(\local_aiconnect\local\mcp_metadata::endpoint_url()), ['class' => 'local-aiconnect-url']);
+    echo html_writer::tag('p', get_string('info_mcp_help', 'local_aiconnect'), ['class' => 'text-muted']);
+}
 echo $OUTPUT->heading(get_string('info_manifest', 'local_aiconnect'), 3);
 echo html_writer::tag('pre', s($manifesturl->out(false)), ['class' => 'local-aiconnect-url']);
 echo $OUTPUT->box_end();

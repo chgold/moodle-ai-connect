@@ -25,9 +25,9 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_aiconnect';
-$plugin->version   = 2026121300;
+$plugin->version   = 2026122200;
 $plugin->requires  = 2023100900;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '2.3.2';
+$plugin->release   = '2.4.0';
 // Branches this release was tested on in GitHub CI (Moodle 4.4, 4.5, 5.0). See README "Compatibility".
 $plugin->supported = [404, 500];

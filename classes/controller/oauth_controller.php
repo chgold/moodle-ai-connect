@@ -26,7 +26,10 @@ namespace local_aiconnect\controller;
 
 use local_aiconnect\lib\http;
 use local_aiconnect\lib\redirect_uri;
+use local_aiconnect\local\approved_apps;
+use local_aiconnect\local\cimd;
 use local_aiconnect\local\connect_access;
+use local_aiconnect\local\mcp_metadata;
 use local_aiconnect\service\token_registry;
 use moodle_url;
 
@@ -114,18 +117,30 @@ class oauth_controller {
     public function authorize(): void {
         global $USER, $DB;
 
-        require_login(null, false);
-
-        $clientid    = required_param('client_id', PARAM_ALPHANUMEXT);
+        // 2.4.0: every check of the request itself happens BEFORE sign-in, so a refused request gets this site's
+        // error page — never a sign-in redirect, never a redirect to the client (SEC-22).
+        $clientid    = optional_param('client_id', '', PARAM_RAW_TRIMMED);
         $challenge   = required_param('code_challenge', PARAM_RAW_TRIMMED);
         $method      = optional_param('code_challenge_method', 'S256', PARAM_ALPHANUM);
         $redirecturi = optional_param('redirect_uri', '', PARAM_URL);
         $scope       = optional_param('scope', 'read write', PARAM_RAW_TRIMMED);
         $state       = optional_param('state', '', PARAM_RAW_TRIMMED);
         $approved    = optional_param('approved', '', PARAM_ALPHA);
+        $resource    = optional_param('resource', '', PARAM_RAW_TRIMMED);
 
         if ($method !== 'S256') {
             http::oauth_error(400, 'invalid_request', 'Only S256 code_challenge_method is supported');
+        }
+
+        // A Client ID Metadata Document URL is the app's own registration: read it SSRF-safely, use its row.
+        if (cimd::is_url($clientid)) {
+            $resolved = cimd::resolve($clientid);
+            if (empty($resolved['ok'])) {
+                http::oauth_error(400, 'invalid_client', (string) ($resolved['error'] ?? 'Invalid client_id.'));
+            }
+            $clientid = (string) $resolved['id'];
+        } else if ($clientid === '' || !preg_match('/^[A-Za-z0-9_\-]{1,100}$/', $clientid)) {
+            http::oauth_error(400, 'invalid_client', 'Invalid client_id.');
         }
 
         $matched = $this->find_client($clientid);
@@ -143,6 +158,24 @@ class oauth_controller {
         if (!redirect_uri::is_registered($redirecturi, redirect_uri::registered_list($matched->redirect_uris ?? ''))) {
             http::oauth_error(400, 'invalid_request', 'redirect_uri is not registered for this client');
         }
+        // RFC 8707: a resource must be this site (its MCP endpoint or base URL).
+        if (!mcp_metadata::resource_allowed($resource)) {
+            http::oauth_error(400, 'invalid_target', 'The requested resource is not this site.');
+        }
+        // "offline_access" is ignored: a refresh token is always issued.
+        $scopes = array_values(array_filter(preg_split('/\s+/', $scope), function ($s) {
+            return $s !== '' && $s !== 'offline_access';
+        }));
+        $scope = $scopes ? implode(' ', $scopes) : 'read';
+        // An approved app may ask only for the permission levels the administrator gave it.
+        if (approved_apps::is_app_id($clientid)) {
+            $allowed = preg_split('/\s+/', trim((string) $matched->scopes));
+            if (array_diff($scopes ?: ['read'], $allowed)) {
+                http::oauth_error(400, 'invalid_scope', 'This app may not ask for: ' . implode(' ', array_diff($scopes, $allowed)));
+            }
+        }
+
+        require_login(null, false);
 
         // 2.2.9: teachers and students hold the capability in their courses, not at site level.
         if (!connect_access::can_connect((int) $USER->id)) {
@@ -170,9 +203,10 @@ class oauth_controller {
                 $transaction->rollback($e instanceof \Exception ? $e : new \Exception($e->getMessage()));
             }
 
+            // RFC 9207: the authorization response names its issuer.
             $dest = ($redirecturi !== '' && $redirecturi !== 'urn:ietf:wg:oauth:2.0:oob')
                 ? $redirecturi . (str_contains($redirecturi, '?') ? '&' : '?')
-                    . http_build_query(['code' => $code, 'state' => $state])
+                    . http_build_query(['code' => $code, 'state' => $state, 'iss' => mcp_metadata::issuer()])
                 : new moodle_url('/local/aiconnect/oauth.php', [
                     'action' => 'callback', 'code' => $code, 'state' => $state,
                 ]);
@@ -320,7 +354,23 @@ class oauth_controller {
             }
         }
 
+        header('Cache-Control: no-store');
+        header('Pragma: no-cache');
         $grant = required_param('grant_type', PARAM_ALPHANUMEXT);
+
+        // 2.4.0: client authentication of approved apps (client_secret_basic or client_secret_post); a CIMD URL maps
+        // to its row (no fetch here).
+        $creds = approved_apps::credentials_from_request(
+            optional_param('client_id', '', PARAM_RAW_TRIMMED),
+            optional_param('client_secret', '', PARAM_RAW_TRIMMED)
+        );
+        if (isset($creds['error'])) {
+            http::oauth_error(400, $creds['error'], $creds['error_description']);
+        }
+        $sentclient = cimd::token_client_id((string) $creds['client_id']);
+        if (!mcp_metadata::resource_allowed(optional_param('resource', '', PARAM_RAW_TRIMMED))) {
+            http::oauth_error(400, 'invalid_target', 'The requested resource is not this site.');
+        }
 
         if ($grant === 'authorization_code') {
             $code     = required_param('code', PARAM_RAW_TRIMMED);
@@ -331,7 +381,6 @@ class oauth_controller {
                 http::oauth_error(400, 'invalid_grant', 'Authorization code is invalid, used or expired');
             }
             // 2.2.8: the code is bound to its client and redirect_uri.
-            $sentclient = optional_param('client_id', '', PARAM_ALPHANUMEXT);
             if ($sentclient !== '') {
                 $sentmatch = $this->find_client($sentclient);
                 if (!$sentmatch || $sentmatch->client_id !== $rec->client_id) {
@@ -345,6 +394,12 @@ class oauth_controller {
             }
             if (!$this->verify_pkce($verifier, $rec->code_challenge)) {
                 http::oauth_error(400, 'invalid_grant', 'PKCE verification failed');
+            }
+            // 2.4.0: a confidential client (approved app with a secret) must authenticate.
+            $autherror = approved_apps::client_auth_error((string) $rec->client_id, (string) $creds['client_secret']);
+            if ($autherror !== null) {
+                header('WWW-Authenticate: Basic realm="oauth"');
+                http::oauth_error(401, $autherror['error'], $autherror['error_description']);
             }
 
             $transaction = $DB->start_delegated_transaction();
@@ -375,6 +430,19 @@ class oauth_controller {
             ]);
             if (!$rec || time() > (int) $rec->expiry) {
                 http::oauth_error(400, 'invalid_grant', 'Refresh token is invalid or expired');
+            }
+            // 2.4.0: the refresh token names its client; a client that says otherwise is refused, and a confidential
+            // client (approved app with a secret) must authenticate — also when client_id was left out.
+            if ($sentclient !== '') {
+                $sentmatch = $this->find_client($sentclient);
+                if (!$sentmatch || $sentmatch->client_id !== $rec->client_id) {
+                    http::oauth_error(400, 'invalid_grant', 'client_id does not match the refresh token');
+                }
+            }
+            $autherror = approved_apps::client_auth_error((string) $rec->client_id, (string) $creds['client_secret']);
+            if ($autherror !== null) {
+                header('WWW-Authenticate: Basic realm="oauth"');
+                http::oauth_error(401, $autherror['error'], $autherror['error_description']);
             }
             // 2.2.9: a user who may no longer connect (role removed, suspended) gets no new tokens.
             if (!connect_access::can_connect((int) $rec->userid)) {

@@ -295,5 +295,50 @@ function xmldb_local_aiconnect_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026120900, 'local', 'aiconnect');
     }
 
+    if ($oldversion < 2026122200) {
+        // 2.4.0: native remote MCP endpoint + Approved apps + Client ID Metadata Documents + tool-call audit.
+        $table = new xmldb_table('local_aiconnect_clients');
+        $fields = [
+            new xmldb_field('client_type', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, 'public', 'timecreated'),
+            new xmldb_field('secret_hash', XMLDB_TYPE_CHAR, '64', null, null, null, null, 'client_type'),
+            new xmldb_field('metadata_url', XMLDB_TYPE_CHAR, '255', null, null, null, null, 'secret_hash'),
+            new xmldb_field('createdby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'metadata_url'),
+            new xmldb_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'createdby'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        $table = new xmldb_table('local_aiconnect_audit');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('audit_id', XMLDB_TYPE_CHAR, '40', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('user_id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('client_id', XMLDB_TYPE_CHAR, '100', null, null, null, null);
+        $table->add_field('channel', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, 'rest');
+        $table->add_field('tool', XMLDB_TYPE_CHAR, '120', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('outcome', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('httpstatus', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('errorcode', XMLDB_TYPE_CHAR, '64', null, null, null, null);
+        $table->add_field('confid', XMLDB_TYPE_CHAR, '40', null, null, null, null);
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_index('audit_id_idx', XMLDB_INDEX_UNIQUE, ['audit_id']);
+        $table->add_index('user_id_idx', XMLDB_INDEX_NOTUNIQUE, ['user_id']);
+        $table->add_index('timecreated_idx', XMLDB_INDEX_NOTUNIQUE, ['timecreated']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        foreach (['mcp_enabled' => 1, 'mcp_cimd_enabled' => 1, 'mcp_cimd_hosts' => '', 'mcp_origins' => ''] as $k => $v) {
+            if (get_config('local_aiconnect', $k) === false) {
+                set_config($k, $v, 'local_aiconnect');
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026122200, 'local', 'aiconnect');
+    }
+
     return true;
 }

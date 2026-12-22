@@ -52,8 +52,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
     exit;
 }
 
+// 2.4.0: {issuer} = {plugin}/oauth.php. RFC 8414 / OIDC discovery documents and path-style endpoints
+// ({issuer}/authorize, {issuer}/revoke, {issuer}/token, {issuer}/jwks) for MCP clients that build URLs from the issuer.
+$pathinfo = (string) ($_SERVER['PATH_INFO'] ?? '');
+if ($pathinfo === '/.well-known/oauth-authorization-server' || $pathinfo === '/.well-known/openid-configuration'
+        || $pathinfo === '/jwks') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: public, max-age=300');
+    header('Access-Control-Allow-Origin: *');
+    echo json_encode($pathinfo === '/jwks' ? ['keys' => []] : \local_aiconnect\local\mcp_metadata::authorization_server(),
+        JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+$pathaction = ['/authorize' => 'authorize', '/revoke' => 'revoke', '/token' => 'token'][$pathinfo] ?? '';
+
 try {
-    $action = optional_param('action', '', PARAM_ALPHANUMEXT);
+    $action = optional_param('action', $pathaction, PARAM_ALPHANUMEXT);
     if ($action === '' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && local_aiconnect_oauth_body_has_grant()) {
         // The token_url printed in prompts up to 2.3.1 is /api/aiconnect-oauth without ?action=token, and agents
         // (goldnat) refresh there: a POST that carries grant_type is a token request (RFC 6749 section 3.2).

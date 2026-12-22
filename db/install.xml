@@ -12,6 +12,11 @@
         <FIELD NAME="redirect_uris" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Newline separated list of allowed redirect URIs"/>
         <FIELD NAME="scopes" TYPE="char" LENGTH="500" NOTNULL="false" DEFAULT="read write" SEQUENCE="false"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="client_type" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="public" SEQUENCE="false" COMMENT="public or confidential (approved app with a client secret)"/>
+        <FIELD NAME="secret_hash" TYPE="char" LENGTH="64" NOTNULL="false" SEQUENCE="false" COMMENT="SHA-256 of the client secret (approved apps only)"/>
+        <FIELD NAME="metadata_url" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false" COMMENT="Client ID Metadata Document URL the app sends as client_id"/>
+        <FIELD NAME="createdby" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Administrator who approved the app"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Last change (CIMD: when the document was read)"/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
@@ -244,6 +249,29 @@
       <INDEXES>
         <INDEX NAME="noncehash_idx" UNIQUE="true" FIELDS="noncehash"/>
         <INDEX NAME="expires_idx" UNIQUE="false" FIELDS="expires"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_aiconnect_audit" COMMENT="One row per AI tool call on the REST tool endpoint and the native MCP endpoint (no arguments, no results)">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="audit_id" TYPE="char" LENGTH="40" NOTNULL="true" SEQUENCE="false" COMMENT="Public id returned in X-Servio-Audit-Id"/>
+        <FIELD NAME="user_id" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The token's user"/>
+        <FIELD NAME="client_id" TYPE="char" LENGTH="100" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="channel" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="rest" SEQUENCE="false" COMMENT="rest or mcp"/>
+        <FIELD NAME="tool" TYPE="char" LENGTH="120" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="outcome" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="allowed, pending, denied, rate_limited, failed"/>
+        <FIELD NAME="httpstatus" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="errorcode" TYPE="char" LENGTH="64" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="confid" TYPE="char" LENGTH="40" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="audit_id_idx" UNIQUE="true" FIELDS="audit_id"/>
+        <INDEX NAME="user_id_idx" UNIQUE="false" FIELDS="user_id"/>
+        <INDEX NAME="timecreated_idx" UNIQUE="false" FIELDS="timecreated"/>
       </INDEXES>
     </TABLE>
   </TABLES>
