@@ -24,9 +24,9 @@ controlled read access to Moodle.
 | | |
 |---|---|
 | Moodle | requires 4.3+ (`$plugin->requires = 2023100900`) |
-| Tested on | Moodle 4.4 with MariaDB 10.11 and PHP 8.3 (`$plugin->supported = [404, 404]`) |
-| Not tested yet | Moodle 4.5 LTS, Moodle 5.x, PostgreSQL, MySQL — `supported` is widened only after a test run on them |
-| PHP | 8.0+ (tested on 8.3) |
+| Tested on | GitHub CI (moodle-plugin-ci): Moodle 4.4 (PHP 8.3, MariaDB), 4.5 LTS (PHP 8.1 PostgreSQL, PHP 8.3 MariaDB), 5.0 (PHP 8.2 MariaDB, PHP 8.4 PostgreSQL) — `$plugin->supported = [404, 500]` |
+| Not tested yet | Moodle 5.1+, MySQL |
+| PHP | 8.1–8.4 tested |
 
 ---
 

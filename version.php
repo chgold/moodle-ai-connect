@@ -29,5 +29,5 @@ $plugin->version   = 2026121300;
 $plugin->requires  = 2023100900;
 $plugin->maturity  = MATURITY_STABLE;
 $plugin->release   = '2.3.2';
-// Branches this release was tested on (Moodle 4.4). See README "Compatibility".
-$plugin->supported = [404, 404];
+// Branches this release was tested on in GitHub CI (Moodle 4.4, 4.5, 5.0). See README "Compatibility".
+$plugin->supported = [404, 500];
