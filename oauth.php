@@ -55,13 +55,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
 // 2.4.0: {issuer} = {plugin}/oauth.php. RFC 8414 / OIDC discovery documents and path-style endpoints
 // ({issuer}/authorize, {issuer}/revoke, {issuer}/token, {issuer}/jwks) for MCP clients that build URLs from the issuer.
 $pathinfo = (string) ($_SERVER['PATH_INFO'] ?? '');
-if ($pathinfo === '/.well-known/oauth-authorization-server' || $pathinfo === '/.well-known/openid-configuration'
-        || $pathinfo === '/jwks') {
+if (
+    $pathinfo === '/.well-known/oauth-authorization-server' || $pathinfo === '/.well-known/openid-configuration'
+        || $pathinfo === '/jwks'
+) {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: public, max-age=300');
     header('Access-Control-Allow-Origin: *');
-    echo json_encode($pathinfo === '/jwks' ? ['keys' => []] : \local_aiconnect\local\mcp_metadata::authorization_server(),
-        JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    echo json_encode(
+        $pathinfo === '/jwks' ? ['keys' => []] : \local_aiconnect\local\mcp_metadata::authorization_server(),
+        JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+    );
     exit;
 }
 $pathaction = ['/authorize' => 'authorize', '/revoke' => 'revoke', '/token' => 'token'][$pathinfo] ?? '';

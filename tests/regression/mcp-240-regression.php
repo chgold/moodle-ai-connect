@@ -70,7 +70,10 @@ $made = ['users' => [], 'roles' => [], 'apps' => []];
 $check = static function (string $label, bool $ok, $extra = null) use (&$res): void {
     $res[$ok ? 'pass' : 'fail']++;
     echo ($ok ? '  ok   ' : '  FAIL ') . $label
-        . ($ok || $extra === null ? '' : ' -> ' . substr(is_string($extra) ? $extra : json_encode($extra, JSON_UNESCAPED_SLASHES), 0, 400)) . "\n";
+        . ($ok || $extra === null ? '' : ' -> ' . substr(is_string($extra) ? $extra : json_encode(
+            $extra,
+            JSON_UNESCAPED_SLASHES
+        ), 0, 400)) . "\n";
 };
 $settingnames = ['ratelimit_minute', 'ratelimit_hour', 'public_base_url', 'mcp_enabled', 'mcp_cimd_enabled', 'mcp_origins'];
 $saved = [];
@@ -118,9 +121,19 @@ $rpc = static function (?string $tok, string $method, array $params = [], array 
     if ($tok !== null) {
         $h['Authorization'] = 'Bearer ' . $tok;
     }
-    return $http('POST', $mcpurl, $h, json_encode(['jsonrpc' => '2.0', 'id' => 7, 'method' => $method, 'params' => (object) $params]));
+    return $http('POST', $mcpurl, $h, json_encode(['jsonrpc' => '2.0', 'id' => 7, 'method' => $method,
+        'params' => (object) $params]));
 };
-$modern = static function (string $tok, string $method, array $params = [], array $caps = [], array $hdr = []) use ($http, $mcpurl): array {
+$modern = static function (
+    string $tok,
+    string $method,
+    array $params = [],
+    array $caps = [],
+    array $hdr = []
+) use (
+    $http,
+    $mcpurl
+): array {
     $params['_meta'] = ['io.modelcontextprotocol/protocolVersion' => '2026-07-28',
         'io.modelcontextprotocol/clientCapabilities' => (object) $caps];
     $h = $hdr + ['Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $tok,
@@ -131,8 +144,12 @@ $modern = static function (string $tok, string $method, array $params = [], arra
     return $http('POST', $mcpurl, $h, json_encode(['jsonrpc' => '2.0', 'id' => 'm1', 'method' => $method, 'params' => $params]));
 };
 $rest = static function (string $tok, string $tool, array $args) use ($http, $plugin): array {
-    return $http('POST', $plugin . '/v1/tools/' . $tool, ['Authorization' => 'Bearer ' . $tok, 'Content-Type' => 'application/json'],
-        json_encode((object) $args));
+    return $http(
+        'POST',
+        $plugin . '/v1/tools/' . $tool,
+        ['Authorization' => 'Bearer ' . $tok, 'Content-Type' => 'application/json'],
+        json_encode((object) $args)
+    );
 };
 $token = static function (int $userid, string $scope, string $client = 'claude'): string {
     global $DB;
@@ -178,16 +195,28 @@ try {
     // Auth + discovery.
     $r = $rpc(null, 'initialize', ['protocolVersion' => '2025-06-18']);
     $wa = $r['h']['www-authenticate'] ?? '';
-    $check('no token → 401 + resource_metadata + scope', $r['code'] === 401
-        && strpos($wa, 'resource_metadata="' . $prmurl . '"') !== false && strpos($wa, 'scope="read write"') !== false, $r['code'] . ' ' . $wa);
+    $check(
+        'no token → 401 + resource_metadata + scope',
+        $r['code'] === 401
+        && strpos($wa, 'resource_metadata="' . $prmurl . '"') !== false && strpos($wa, 'scope="read write"') !== false,
+        $r['code'] . ' ' . $wa
+    );
     $r = $rpc('mcp_bogus_' . bin2hex(random_bytes(6)), 'tools/list');
-    $check('bogus token → 401 invalid_token', $r['code'] === 401 && strpos($r['h']['www-authenticate'] ?? '', 'invalid_token') !== false, $r['code']);
-    $r = $http('POST', $mcpurl . '?token=' . rawurlencode($full), ['Content-Type' => 'application/json'],
-        json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list']));
+    $check('bogus token → 401 invalid_token', $r['code'] === 401 && strpos(
+        $r['h']['www-authenticate'] ?? '',
+        'invalid_token'
+    ) !== false, $r['code']);
+    $r = $http(
+        'POST',
+        $mcpurl . '?token=' . rawurlencode($full),
+        ['Content-Type' => 'application/json'],
+        json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])
+    );
     $check('?token= is never read → 401', $r['code'] === 401, $r['code']);
     $r = $http('GET', $prmurl);
     $check('PRM: resource = MCP URL, issuer, header only', $r['code'] === 200 && ($r['json']['resource'] ?? '') === $mcpurl
-        && ($r['json']['authorization_servers'][0] ?? '') === $issuer && ($r['json']['bearer_methods_supported'] ?? null) === ['header'], $r['text']);
+        && ($r['json']['authorization_servers'][0] ?? '') === $issuer
+            && ($r['json']['bearer_methods_supported'] ?? null) === ['header'], $r['text']);
     foreach (['oauth-authorization-server', 'openid-configuration'] as $doc) {
         $r = $http('GET', $issuer . '/.well-known/' . $doc);
         $j = $r['json'];
@@ -211,13 +240,21 @@ try {
         && in_array('2026-07-28', $r['json']['result']['supportedVersions'] ?? [], true)
         && ($r['json']['result']['resultType'] ?? '') === 'complete'
         && isset($r['json']['result']['_meta']['io.modelcontextprotocol/serverInfo']), $r['text']);
-    $r = $http('POST', $mcpurl, ['Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $full],
-        json_encode(['jsonrpc' => '2.0', 'method' => 'notifications/initialized']));
+    $r = $http(
+        'POST',
+        $mcpurl,
+        ['Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $full],
+        json_encode(['jsonrpc' => '2.0', 'method' => 'notifications/initialized'])
+    );
     $check('notification → 202 empty', $r['code'] === 202 && $r['text'] === '', $r['code']);
     $r = $http('GET', $mcpurl, ['Authorization' => 'Bearer ' . $full]);
     $check('GET → 405 Allow: POST', $r['code'] === 405 && stripos($r['h']['allow'] ?? '', 'POST') !== false, $r['code']);
-    $r = $http('POST', $mcpurl, ['Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $full],
-        json_encode([['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping']]));
+    $r = $http(
+        'POST',
+        $mcpurl,
+        ['Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $full],
+        json_encode([['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping']])
+    );
     $check('batch → 400 -32600', $r['code'] === 400 && ($r['json']['error']['code'] ?? 0) === -32600, $r['text']);
     $r = $http('POST', $mcpurl, ['Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $full], '{not json');
     $check('parse error → 400 -32700', $r['code'] === 400 && ($r['json']['error']['code'] ?? 0) === -32700, $r['text']);
@@ -232,7 +269,11 @@ try {
     $r = $rpc($full, 'tools/list', [], ['Origin' => 'https://evil.example']);
     $check('foreign Origin → 403', $r['code'] === 403, $r['code']);
     $r = $rpc($full, 'tools/list', [], ['Origin' => $siteorigin]);
-    $check('own Origin → 200 + CORS', $r['code'] === 200 && ($r['h']['access-control-allow-origin'] ?? '') === $siteorigin, $r['code']);
+    $check(
+        'own Origin → 200 + CORS',
+        $r['code'] === 200 && ($r['h']['access-control-allow-origin'] ?? '') === $siteorigin,
+        $r['code']
+    );
 
     // Tools.
     $r = $rpc($full, 'tools/list');
@@ -259,18 +300,24 @@ try {
     $args = ['thingid' => random_int(100000, 900000)];
     $r = $rpc($read, 'tools/call', ['name' => 'aicv2.deleteThing', 'arguments' => $args]);
     $rr = $rest($read, 'aicv2.deleteThing', $args);
-    $check('read-only token → write tool: MCP 403 insufficient_scope step-up, REST 403', $r['code'] === 403
+    $check(
+        'read-only token → write tool: MCP 403 insufficient_scope step-up, REST 403',
+        $r['code'] === 403
         && strpos($r['h']['www-authenticate'] ?? '', 'insufficient_scope') !== false && $rr['code'] === 403,
-        $r['code'] . ' / ' . $rr['code']);
+        $r['code'] . ' / ' . $rr['code']
+    );
     $r = $rpc($full, 'tools/call', ['name' => 'moodle.noSuchTool', 'arguments' => (object) []]);
     $check('unknown tool → -32602', ($r['json']['error']['code'] ?? 0) === -32602, $r['text']);
     $readtool = 'moodle.getUserProfile';
     $r = $rpc($full, 'tools/call', ['name' => $readtool, 'arguments' => (object) []]);
     $aid = (string) ($r['json']['result']['_meta']['ai.goldnat/auditId'] ?? '');
     $row = $audit($aid);
-    $check("read call ({$readtool}) → result, auditId = X-Servio-Audit-Id, audit row mcp / allowed",
+    $check(
+        "read call ({$readtool}) → result, auditId = X-Servio-Audit-Id, audit row mcp / allowed",
         ($r['json']['result']['isError'] ?? true) === false && $aid !== '' && $aid === ($r['h']['x-servio-audit-id'] ?? '')
-        && $row && $row->channel === 'mcp' && $row->outcome === 'allowed' && (int) $row->user_id === $u['id'], $r['text']);
+        && $row && $row->channel === 'mcp' && $row->outcome === 'allowed' && (int) $row->user_id === $u['id'],
+        $r['text']
+    );
     $rr = $rest($full, $readtool, []);
     $row = $audit((string) ($rr['h']['x-servio-audit-id'] ?? ''));
     $check('same read on REST → audit row channel rest', $rr['code'] === 200 && $row && $row->channel === 'rest', $rr['code']);
@@ -280,24 +327,58 @@ try {
     $res0 = $r['json']['result'] ?? [];
     $cid = (string) ($res0['structuredContent']['confirmation_id'] ?? '');
     $row = $audit((string) ($res0['_meta']['ai.goldnat/auditId'] ?? ''));
-    $check('gated tool → pending result, isError false, confirm_url on the site, audit pending / mcp',
+    $check(
+        'gated tool → pending result, isError false, confirm_url on the site, audit pending / mcp',
         ($res0['isError'] ?? true) === false && ($res0['structuredContent']['status'] ?? '') === 'pending_confirmation'
         && preg_match('/^conf_[a-z0-9]{32}$/', $cid) && strpos($res0['structuredContent']['confirm_url'] ?? '', $base) === 0
-        && $row && $row->outcome === 'pending' && $row->channel === 'mcp', $r['text']);
+        && $row && $row->outcome === 'pending' && $row->channel === 'mcp',
+        $r['text']
+    );
     $r = $rpc($full, 'tools/call', ['name' => 'aicv2.deleteThing', 'arguments' => $args + ['confirm' => true]]);
-    $check('agent confirm:true → still pending', ($r['json']['result']['structuredContent']['status'] ?? '') === 'pending_confirmation', $r['text']);
+    $check(
+        'agent confirm:true → still pending',
+        ($r['json']['result']['structuredContent']['status'] ?? '') === 'pending_confirmation',
+        $r['text']
+    );
     $r = $rpc($full, 'tools/call', ['name' => 'aicv2.deleteThing', 'arguments' => $args + ['confirmation_id' => $cid]]);
-    $check('re-call with confirmation_id → still pending', ($r['json']['result']['structuredContent']['status'] ?? '') === 'pending_confirmation', $r['text']);
-    $r = $modern($full, 'tools/call', ['name' => 'aicv2.deleteThing', 'arguments' => $args], ['elicitation' => ['url' => (object) []]]);
+    $check(
+        're-call with confirmation_id → still pending',
+        ($r['json']['result']['structuredContent']['status'] ?? '') === 'pending_confirmation',
+        $r['text']
+    );
+    $r = $modern(
+        $full,
+        'tools/call',
+        ['name' => 'aicv2.deleteThing', 'arguments' => $args],
+        ['elicitation' => ['url' => (object) []]]
+    );
     $state = (string) ($r['json']['result']['requestState'] ?? '');
-    $check('modern + elicitation.url → input_required URL elicitation', ($r['json']['result']['resultType'] ?? '') === 'input_required'
-        && ($r['json']['result']['inputRequests']['goldnat_confirm']['params']['mode'] ?? '') === 'url' && $state !== '', $r['text']);
-    $retry = static function (string $st, ?array $a = null, ?string $tok = null, string $action = 'accept') use ($modern, $full, $args): array {
-        return $modern($tok ?? $full, 'tools/call', ['name' => 'aicv2.deleteThing', 'arguments' => $a ?? $args, 'requestState' => $st,
+    $check(
+        'modern + elicitation.url → input_required URL elicitation',
+        ($r['json']['result']['resultType'] ?? '') === 'input_required'
+        && ($r['json']['result']['inputRequests']['goldnat_confirm']['params']['mode'] ?? '') === 'url' && $state !== '',
+        $r['text']
+    );
+    $retry = static function (
+        string $st,
+        ?array $a = null,
+        ?string $tok = null,
+        string $action = 'accept'
+    ) use (
+        $modern,
+        $full,
+        $args
+): array {
+        return $modern($tok ?? $full, 'tools/call', ['name' => 'aicv2.deleteThing', 'arguments' => $a ?? $args,
+            'requestState' => $st,
             'inputResponses' => ['goldnat_confirm' => ['action' => $action]]], ['elicitation' => ['url' => (object) []]]);
     };
     $r = $retry($state);
-    $check('accept-retry before the user confirmed → input_required again', ($r['json']['result']['resultType'] ?? '') === 'input_required', $r['text']);
+    $check(
+        'accept-retry before the user confirmed → input_required again',
+        ($r['json']['result']['resultType'] ?? '') === 'input_required',
+        $r['text']
+    );
     $r = $retry($state, null, null, 'decline');
     $check('decline → not-done tool result', ($r['json']['result']['isError'] ?? true) === false
         && strpos($r['json']['result']['content'][0]['text'] ?? '', 'Not done') === 0, $r['text']);
@@ -317,19 +398,24 @@ try {
         return $http('GET', $issuer . '/authorize?' . $qs($p + ['response_type' => 'code', 'state' => 'st1',
             'scope' => 'read']), [], null, $jar);
     };
-    $r = $authz(['client_id' => 'claude', 'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback', 'code_challenge' => $challenge,
+    $r = $authz(['client_id' => 'claude', 'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback',
+        'code_challenge' => $challenge,
         'code_challenge_method' => 'S256', 'resource' => 'https://evil.example/mcp']);
     $check('foreign resource → 400 invalid_target, no redirect', $r['code'] === 400 && empty($r['h']['location'])
         && ($r['json']['error'] ?? '') === 'invalid_target', $r['code'] . ' ' . substr($r['text'], 0, 160));
-    foreach (['CIMD on a private address' => 'https://127.0.0.1/c/client.json', 'CIMD over http' => 'http://example.invalid/client.json',
-            'CIMD that cannot be read' => 'https://mcp-regression.invalid/client.json'] as $label => $url) {
+    foreach (
+        ['CIMD on a private address' => 'https://127.0.0.1/c/client.json', 'CIMD over http' => 'http://example.invalid/client.json',
+            'CIMD that cannot be read' => 'https://mcp-regression.invalid/client.json'] as $label => $url
+    ) {
         $r = $authz(['client_id' => $url, 'redirect_uri' => 'https://example.invalid/cb', 'code_challenge' => $challenge,
             'code_challenge_method' => 'S256']);
         $check($label . ' → 400 invalid_client, no redirect', $r['code'] === 400 && empty($r['h']['location'])
             && ($r['json']['error'] ?? '') === 'invalid_client', $r['code'] . ' ' . substr($r['text'], 0, 160));
     }
-    $check('CIMD document validation: client_id must equal the URL', !cimd::validate_document('https://a.example/c.json',
-        ['client_id' => 'https://b.example/c.json', 'client_name' => 'x', 'redirect_uris' => ['https://a.example/cb']])['ok']);
+    $check('CIMD document validation: client_id must equal the URL', !cimd::validate_document(
+        'https://a.example/c.json',
+        ['client_id' => 'https://b.example/c.json', 'client_name' => 'x', 'redirect_uris' => ['https://a.example/cb']]
+    )['ok']);
     $r = $authz(['client_id' => 'claude', 'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback',
         'code_challenge' => str_repeat('p', 50), 'code_challenge_method' => 'plain']);
     $check('PKCE plain → 400, no redirect', $r['code'] === 400 && empty($r['h']['location'])
@@ -341,7 +427,10 @@ try {
     $made['apps'][] = $app['client_id'];
     $check('app created: app- id + secret, only the hash stored', approved_apps::is_app_id($app['client_id'])
         && strpos($app['client_secret'], 'mcs_') === 0
-        && $DB->get_field('local_aiconnect_clients', 'secret_hash', ['client_id' => $app['client_id']]) === hash('sha256', $app['client_secret']));
+        && $DB->get_field('local_aiconnect_clients', 'secret_hash', ['client_id' => $app['client_id']]) === hash(
+            'sha256',
+            $app['client_secret']
+        ));
     $man = $http('GET', $plugin . '/manifest.php')['json'];
     $check('approved app not in the public manifest', !isset($man['auth']['registered_clients'][$app['client_id']]));
     $r = $authz(['client_id' => $app['client_id'], 'redirect_uri' => $cb, 'code_challenge' => $challenge,
@@ -351,41 +440,73 @@ try {
     $jar = make_request_directory() . '/jar';
     $page = $http('GET', $base . '/login/index.php', [], null, $jar);
     preg_match('/name="logintoken" value="([^"]+)"/', $page['text'], $m);
-    $http('POST', $base . '/login/index.php', ['Content-Type' => 'application/x-www-form-urlencoded'],
-        $qs(['username' => $u['username'], 'password' => $pw, 'logintoken' => $m[1] ?? '']), $jar);
-    $q = ['client_id' => $app['client_id'], 'redirect_uri' => $cb, 'code_challenge' => $challenge, 'code_challenge_method' => 'S256',
+    $http(
+        'POST',
+        $base . '/login/index.php',
+        ['Content-Type' => 'application/x-www-form-urlencoded'],
+        $qs(['username' => $u['username'], 'password' => $pw, 'logintoken' => $m[1] ?? '']),
+        $jar
+    );
+    $q = ['client_id' => $app['client_id'], 'redirect_uri' => $cb, 'code_challenge' => $challenge,
+        'code_challenge_method' => 'S256',
         'scope' => 'read write offline_access', 'resource' => $mcpurl, 'state' => 'n8n-state', 'response_type' => 'code'];
     $page = $http('GET', $issuer . '/authorize?' . $qs($q), [], null, $jar);
     preg_match('/name="sesskey" value="([^"]+)"/', $page['text'], $sk);
-    $check('consent page for the signed-in user (resource = MCP URL, offline_access ignored)', $page['code'] === 200 && !empty($sk[1]),
-        $page['code'] . ' ' . substr(strip_tags($page['text']), 0, 160));
+    $check(
+        'consent page for the signed-in user (resource = MCP URL, offline_access ignored)',
+        $page['code'] === 200 && !empty($sk[1]),
+        $page['code'] . ' ' . substr(strip_tags($page['text']), 0, 160)
+    );
     $post = ['sesskey' => $sk[1] ?? '', 'client_id' => $app['client_id'], 'code_challenge' => $challenge,
-        'code_challenge_method' => 'S256', 'redirect_uri' => $cb, 'scope' => 'read write', 'state' => 'n8n-state', 'approved' => 'true'];
-    $r = $http('POST', $issuer . '?action=authorize', ['Content-Type' => 'application/x-www-form-urlencoded'],
-        $qs($post), $jar);
+        'code_challenge_method' => 'S256', 'redirect_uri' => $cb, 'scope' => 'read write', 'state' => 'n8n-state',
+            'approved' => 'true'];
+    $r = $http(
+        'POST',
+        $issuer . '?action=authorize',
+        ['Content-Type' => 'application/x-www-form-urlencoded'],
+        $qs($post),
+        $jar
+    );
     $loc = $r['h']['location'] ?? '';
     parse_str((string) parse_url($loc, PHP_URL_QUERY), $lq);
-    $check('approve → redirect to the callback with code, state and iss (RFC 9207)', $r['code'] >= 300 && $r['code'] < 400
-        && strpos($loc, $cb . '?') === 0 && !empty($lq['code']) && ($lq['state'] ?? '') === 'n8n-state' && ($lq['iss'] ?? '') === $issuer,
-        $r['code'] . ' ' . $loc);
+    $check(
+        'approve → redirect to the callback with code, state and iss (RFC 9207)',
+        $r['code'] >= 300 && $r['code'] < 400
+        && strpos($loc, $cb . '?') === 0 && !empty($lq['code']) && ($lq['state'] ?? '') === 'n8n-state'
+            && ($lq['iss'] ?? '') === $issuer,
+        $r['code'] . ' ' . $loc
+    );
     $form = ['Content-Type' => 'application/x-www-form-urlencoded'];
     $basic = 'Basic ' . base64_encode(rawurlencode($app['client_id']) . ':' . rawurlencode($app['client_secret']));
-    $codereq = ['grant_type' => 'authorization_code', 'code' => $lq['code'] ?? '', 'code_verifier' => $verifier, 'redirect_uri' => $cb];
+    $codereq = ['grant_type' => 'authorization_code', 'code' => $lq['code'] ?? '', 'code_verifier' => $verifier,
+        'redirect_uri' => $cb];
     $r = $http('POST', $issuer, $form, $qs($codereq + ['client_id' => $app['client_id']]));
-    $check('code exchange without the secret → 401 invalid_client + WWW-Authenticate Basic', $r['code'] === 401
-        && ($r['json']['error'] ?? '') === 'invalid_client' && stripos($r['h']['www-authenticate'] ?? '', 'Basic') === 0, $r['text']);
+    $check(
+        'code exchange without the secret → 401 invalid_client + WWW-Authenticate Basic',
+        $r['code'] === 401
+        && ($r['json']['error'] ?? '') === 'invalid_client' && stripos($r['h']['www-authenticate'] ?? '', 'Basic') === 0,
+        $r['text']
+    );
     $r = $http('POST', $issuer, $form + ['Authorization' => 'Basic ' . base64_encode($app['client_id'] . ':wrong')], $qs($codereq));
     $check('wrong secret → 401 invalid_client', $r['code'] === 401 && ($r['json']['error'] ?? '') === 'invalid_client', $r['text']);
     $r = $http('POST', $issuer, $form + ['Authorization' => $basic], $qs($codereq + ['resource' => 'https://evil.example/mcp']));
-    $check('token request with a foreign resource → 400 invalid_target', $r['code'] === 400 && ($r['json']['error'] ?? '') === 'invalid_target', $r['text']);
+    $check('token request with a foreign resource → 400 invalid_target', $r['code'] === 400
+        && ($r['json']['error'] ?? '') === 'invalid_target', $r['text']);
     $r = $http('POST', $issuer, $form + ['Authorization' => $basic], $qs($codereq + ['resource' => $mcpurl]));
     $tok = $r['json'];
     $check('code exchange with client_secret_basic → tokens, no-store', $r['code'] === 200 && !empty($tok['access_token'])
-        && !empty($tok['refresh_token']) && ($tok['scope'] ?? '') === 'read write' && stripos($r['h']['cache-control'] ?? '', 'no-store') !== false, $r['text']);
+        && !empty($tok['refresh_token']) && ($tok['scope'] ?? '') === 'read write' && stripos(
+            $r['h']['cache-control'] ?? '',
+            'no-store'
+        ) !== false, $r['text']);
     $r = $rpc($tok['access_token'] ?? '', 'tools/call', ['name' => $readtool, 'arguments' => (object) []]);
     $row = $audit((string) ($r['json']['result']['_meta']['ai.goldnat/auditId'] ?? ''));
-    $check('app token works on MCP as the approving user; audit client = the app', ($r['json']['result']['isError'] ?? true) === false
-        && $row && (int) $row->user_id === $u['id'] && $row->client_id === $app['client_id'], $r['text']);
+    $check(
+        'app token works on MCP as the approving user; audit client = the app',
+        ($r['json']['result']['isError'] ?? true) === false
+        && $row && (int) $row->user_id === $u['id'] && $row->client_id === $app['client_id'],
+        $r['text']
+    );
     $r = $http('POST', $issuer, $form, $qs(['grant_type' => 'refresh_token', 'refresh_token' => $tok['refresh_token'] ?? '',
         'client_id' => $app['client_id']]));
     $check('refresh without the secret → 401', $r['code'] === 401, $r['text']);

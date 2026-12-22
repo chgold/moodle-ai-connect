@@ -47,8 +47,16 @@ class audit_log {
      * @param string $confid   Confirmation id of a gated call.
      * @return string The audit id, or '' when the row could not be written.
      */
-    public static function record(int $userid, string $clientid, string $channel, string $tool, string $outcome,
-            int $status, string $code = '', string $confid = ''): string {
+    public static function record(
+        int $userid,
+        string $clientid,
+        string $channel,
+        string $tool,
+        string $outcome,
+        int $status,
+        string $code = '',
+        string $confid = ''
+    ): string {
         global $DB;
         try {
             $id = 'aud_' . bin2hex(random_bytes(12));

@@ -263,7 +263,8 @@ class mcp_metadata {
      */
     public static function site_origin(): string {
         $p = parse_url(self::site_base());
-        return strtolower(($p['scheme'] ?? 'https') . '://' . ($p['host'] ?? '')) . (isset($p['port']) ? ':' . (int) $p['port'] : '');
+        return strtolower(($p['scheme'] ?? 'https') . '://' . ($p['host'] ?? '')) . (isset($p['port']) ? ':'
+            . (int) $p['port'] : '');
     }
 
     /**

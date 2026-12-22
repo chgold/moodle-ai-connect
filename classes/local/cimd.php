@@ -186,7 +186,8 @@ class cimd {
         }
         foreach ($ips as $ip) {
             if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                return ['ok' => false, 'error' => 'The app\'s client metadata document is on a private or reserved address (refused).'];
+                return ['ok' => false,
+                    'error' => 'The app\'s client metadata document is on a private or reserved address (refused).'];
             }
         }
         $pin = $ips[0];
@@ -233,7 +234,8 @@ class cimd {
      */
     public static function validate_document(string $url, array $doc): array {
         if (!isset($doc['client_id']) || !is_string($doc['client_id']) || $doc['client_id'] !== $url) {
-            return ['ok' => false, 'error' => 'The client metadata document does not name itself (client_id differs from its URL).'];
+            return ['ok' => false,
+                'error' => 'The client metadata document does not name itself (client_id differs from its URL).'];
         }
         $name = isset($doc['client_name']) && is_string($doc['client_name']) ? trim(strip_tags($doc['client_name'])) : '';
         $name = trim((string) preg_replace('/\s+/u', ' ', $name));
@@ -254,7 +256,13 @@ class cimd {
         if (($doc['token_endpoint_auth_method'] ?? 'none') !== 'none') {
             return ['ok' => false, 'error' => 'Only public clients (token_endpoint_auth_method "none") are supported.'];
         }
-        if (isset($doc['grant_types']) && (!is_array($doc['grant_types']) || !in_array('authorization_code', $doc['grant_types'], true))) {
+        if (
+            isset($doc['grant_types']) && (!is_array($doc['grant_types']) || !in_array(
+                'authorization_code',
+                $doc['grant_types'],
+                true
+            ))
+        ) {
             return ['ok' => false, 'error' => 'The client metadata document does not use the authorization_code grant.'];
         }
         return ['ok' => true, 'client_name' => $name, 'redirect_uris' => array_values(array_unique($uris))];

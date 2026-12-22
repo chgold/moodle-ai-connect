@@ -107,12 +107,20 @@ class tool_gateway {
         if (isset($result['error'])) {
             $code = (string) $result['error'];
             $status = self::STATUS[$code] ?? 400;
-            if (isset($result['statusCode']) && is_int($result['statusCode'])
-                    && $result['statusCode'] >= 400 && $result['statusCode'] < 600) {
+            if (
+                isset($result['statusCode']) && is_int($result['statusCode'])
+                    && $result['statusCode'] >= 400 && $result['statusCode'] < 600
+            ) {
                 $status = $result['statusCode'];
             }
-            $out = self::answer($status, ['success' => false, 'data' => $result], $result, 'error', $code,
-                (string) ($result['message'] ?? $code));
+            $out = self::answer(
+                $status,
+                ['success' => false, 'data' => $result],
+                $result,
+                'error',
+                $code,
+                (string) ($result['message'] ?? $code)
+            );
             $out['confirmation'] = $isconfirmation;
             return self::audited($out, $auth, $tool, $channel);
         }
@@ -172,8 +180,16 @@ class tool_gateway {
      * @return array The result with audit_id.
      */
     private static function audited(array $out, array $auth, string $tool, string $channel, string $confid = ''): array {
-        $out['audit_id'] = audit_log::record((int) $auth['userid'], (string) ($auth['clientid'] ?? ''), $channel, $tool,
-            audit_log::outcome_for($out['status']), $out['status'], $out['error'], $confid);
+        $out['audit_id'] = audit_log::record(
+            (int) $auth['userid'],
+            (string) ($auth['clientid'] ?? ''),
+            $channel,
+            $tool,
+            audit_log::outcome_for($out['status']),
+            $out['status'],
+            $out['error'],
+            $confid
+        );
         return $out;
     }
 }

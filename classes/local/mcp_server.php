@@ -87,8 +87,11 @@ class mcp_server {
         }
 
         if ($method !== 'POST') {
-            return self::http(405, $cors + ['Allow' => 'POST'],
-                self::rpc_error(null, -32000, 'Method not allowed: this MCP endpoint accepts POST only (no SSE stream).'));
+            return self::http(
+                405,
+                $cors + ['Allow' => 'POST'],
+                self::rpc_error(null, -32000, 'Method not allowed: this MCP endpoint accepts POST only (no SSE stream).')
+            );
         }
         if ($origin !== '' && !$cors) {
             return self::http(403, [], self::rpc_error(null, -32000, 'Origin not allowed.'));
@@ -106,7 +109,11 @@ class mcp_server {
                 if (!empty($auth['token_sent'])) {
                     $challenge .= ', error="invalid_token"';
                 }
-                return self::http(401, $cors + ['WWW-Authenticate' => $challenge], self::rpc_error(null, -32000, 'Authorization required.'));
+                return self::http(401, $cors + ['WWW-Authenticate' => $challenge], self::rpc_error(
+                    null,
+                    -32000,
+                    'Authorization required.'
+                ));
             }
             return self::http(403, $cors, self::rpc_error(null, -32000, (string) $auth['message']));
         }
@@ -149,11 +156,22 @@ class mcp_server {
         if ($modern) {
             $mversion = (string) $meta[self::META_VERSION];
             if ($hversion === '') {
-                return self::http(400, $cors, self::rpc_error($id, -32020, 'Header mismatch: the MCP-Protocol-Version header is required.'));
+                return self::http(400, $cors, self::rpc_error(
+                    $id,
+                    -32020,
+                    'Header mismatch: the MCP-Protocol-Version header is required.'
+                ));
             }
             if ($hversion !== $mversion) {
-                return self::http(400, $cors,
-                    self::rpc_error($id, -32020, 'Header mismatch: MCP-Protocol-Version header does not match _meta protocolVersion.'));
+                return self::http(
+                    400,
+                    $cors,
+                    self::rpc_error(
+                        $id,
+                        -32020,
+                        'Header mismatch: MCP-Protocol-Version header does not match _meta protocolVersion.'
+                    )
+                );
             }
             if ($mversion !== self::MODERN_VERSION) {
                 return self::http(400, $cors, self::unsupported_version($id, $mversion));
@@ -167,15 +185,19 @@ class mcp_server {
             if ($rpcmethod === 'tools/call') {
                 $hname = self::decode_header_value((string) ($headers['mcp-name'] ?? ''));
                 if ($hname === null || !isset($params['name']) || $hname !== (string) $params['name']) {
-                    return self::http(400, $cors,
-                        self::rpc_error($id, -32020, 'Header mismatch: Mcp-Name header is missing or does not match params.name.'));
+                    return self::http(
+                        400,
+                        $cors,
+                        self::rpc_error($id, -32020, 'Header mismatch: Mcp-Name header is missing or does not match params.name.')
+                    );
                 }
             }
         } else if ($hversion !== '' && !in_array($hversion, self::LEGACY_VERSIONS, true) && $rpcmethod !== 'initialize') {
             return self::http(400, $cors, self::unsupported_version($id, $hversion));
         }
 
-        $caps = (isset($meta[self::META_CLIENT_CAPS]) && is_array($meta[self::META_CLIENT_CAPS])) ? $meta[self::META_CLIENT_CAPS] : [];
+        $caps = (isset($meta[self::META_CLIENT_CAPS]) && is_array($meta[self::META_CLIENT_CAPS]))
+            ? $meta[self::META_CLIENT_CAPS] : [];
 
         switch ($rpcmethod) {
             case 'initialize':
@@ -233,7 +255,7 @@ class mcp_server {
      * MCP tool definition of a manifest tool.
      *
      * @param array  $d     Manifest tool.
-     * @param string $scope Required scope.
+     * @param string $declared Declared scope of the tool.
      * @return array
      */
     public static function tool_definition(array $d, string $declared): array {
@@ -401,16 +423,24 @@ class mcp_server {
             ]));
         }
         if ($res['kind'] === 'success') {
-            return self::http(200, $out, self::rpc_result($id, $this->finish(self::success_result($res['result'], $auditid, $modern), $modern)));
+            return self::http(200, $out, self::rpc_result($id, $this->finish(self::success_result(
+                $res['result'],
+                $auditid,
+                $modern
+            ), $modern)));
         }
         if ($res['kind'] === 'pending') {
             $envelope = $res['body'];
             $urlelicitation = $modern && isset($caps['elicitation']) && is_array($caps['elicitation'])
                 && isset($caps['elicitation']['url']);
             if ($urlelicitation && !($retry && in_array($decision, ['decline', 'cancel'], true))) {
-                return self::http(200, $out, self::rpc_result($id, $this->finish($this->input_required($name, $args, $envelope), $modern)));
+                return self::http(200, $out, self::rpc_result($id, $this->finish(
+                    $this->input_required($name, $args, $envelope),
+                    $modern
+                )));
             }
-            return self::http(200, $out, self::rpc_result($id, $this->finish(self::pending_result($envelope, $auditid, $retry ? $decision : ''), $modern)));
+            return self::http(200, $out, self::rpc_result($id, $this->finish(self::pending_result($envelope, $auditid, $retry
+                ? $decision : ''), $modern)));
         }
 
         $code = (string) $res['error'];
@@ -422,11 +452,20 @@ class mcp_server {
             $required = 'write';
             $out['WWW-Authenticate'] = 'Bearer error="insufficient_scope", scope="' . $required . '", resource_metadata="'
                 . mcp_metadata::prm_url() . '", error_description="This tool needs the ' . $required . ' permission"';
-            return self::http(403, $out, self::rpc_error($id, -32000, $res['message'] !== '' ? $res['message'] : 'insufficient_scope',
-                ['code' => 'insufficient_scope']));
+            return self::http(403, $out, self::rpc_error(
+                $id,
+                -32000,
+                $res['message'] !== '' ? $res['message'] : 'insufficient_scope',
+                ['code' => 'insufficient_scope']
+            ));
         }
         return self::http(200, $out, self::rpc_result($id, $this->finish(
-            self::error_result($code, $res['message'] !== '' ? $res['message'] : 'Tool execution failed', (int) $res['status'], $auditid),
+            self::error_result(
+                $code,
+                $res['message'] !== '' ? $res['message'] : 'Tool execution failed',
+                (int) $res['status'],
+                $auditid
+            ),
             $modern
         )));
     }
@@ -594,11 +633,13 @@ class mcp_server {
         if (!is_array($data) || (int) ($data['v'] ?? 0) !== 1) {
             return '';
         }
-        if ((int) ($data['exp'] ?? 0) < time()
+        if (
+            (int) ($data['exp'] ?? 0) < time()
                 || (int) ($data['uid'] ?? -1) !== (int) $this->auth['userid']
                 || (string) ($data['client'] ?? '') !== (string) $this->auth['clientid']
                 || (string) ($data['tool'] ?? '') !== $tool
-                || !hash_equals((string) ($data['ah'] ?? ''), self::args_hash($args))) {
+                || !hash_equals((string) ($data['ah'] ?? ''), self::args_hash($args))
+        ) {
             return '';
         }
         $cid = (string) ($data['cid'] ?? '');
@@ -721,7 +762,10 @@ class mcp_server {
      * @return string
      */
     public static function rpc_result($id, $result): string {
-        return (string) json_encode(['jsonrpc' => '2.0', 'id' => $id, 'result' => $result], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return (string) json_encode(
+            ['jsonrpc' => '2.0', 'id' => $id, 'result' => $result],
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+        );
     }
 
     /**

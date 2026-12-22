@@ -159,17 +159,23 @@ class approved_apps {
      */
     public static function all(): array {
         global $DB;
-        $rows = $DB->get_records_select('local_aiconnect_clients', $DB->sql_like('client_id', ':p'),
-            ['p' => self::PREFIX . '%'], 'timecreated DESC');
+        $rows = $DB->get_records_select(
+            'local_aiconnect_clients',
+            $DB->sql_like('client_id', ':p'),
+            ['p' => self::PREFIX . '%'],
+            'timecreated DESC'
+        );
         $out = [];
         foreach ($rows as $row) {
             if (!self::is_app_id((string) $row->client_id)) {
                 continue;
             }
             $row->redirect_uris = (array) json_decode((string) $row->redirect_uris, true);
-            $row->live = $DB->count_records_select('local_aiconnect_tokens',
+            $row->live = $DB->count_records_select(
+                'local_aiconnect_tokens',
                 'client_id = :c AND tokentype = :t AND revoked = 0 AND expiry > :n',
-                ['c' => $row->client_id, 't' => 'refresh', 'n' => time()]);
+                ['c' => $row->client_id, 't' => 'refresh', 'n' => time()]
+            );
             $out[] = $row;
         }
         return $out;
@@ -200,8 +206,12 @@ class approved_apps {
         if (!self::get($clientid)) {
             return -1;
         }
-        $access = $DB->get_fieldset_select('local_aiconnect_tokens', 'token',
-            'client_id = :c AND tokentype = :t AND revoked = 0', ['c' => $clientid, 't' => 'access']);
+        $access = $DB->get_fieldset_select(
+            'local_aiconnect_tokens',
+            'token',
+            'client_id = :c AND tokentype = :t AND revoked = 0',
+            ['c' => $clientid, 't' => 'access']
+        );
         $count = $DB->count_records('local_aiconnect_tokens', ['client_id' => $clientid, 'revoked' => 0]);
         $DB->set_field('local_aiconnect_tokens', 'revoked', 1, ['client_id' => $clientid]);
         $DB->set_field('local_aiconnect_codes', 'used', 1, ['client_id' => $clientid]);
@@ -230,7 +240,8 @@ class approved_apps {
             return ['client_id' => $bodyid, 'client_secret' => $bodysecret, 'basic' => false];
         }
         if ($bodyid !== '' && $bodyid !== $basic[0]) {
-            return ['error' => 'invalid_request', 'error_description' => 'client_id in the body does not match the Authorization header.'];
+            return ['error' => 'invalid_request',
+                'error_description' => 'client_id in the body does not match the Authorization header.'];
         }
         return ['client_id' => $basic[0], 'client_secret' => $basic[1], 'basic' => true];
     }

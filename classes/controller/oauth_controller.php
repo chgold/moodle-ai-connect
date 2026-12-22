@@ -162,7 +162,7 @@ class oauth_controller {
         if (!mcp_metadata::resource_allowed($resource)) {
             http::oauth_error(400, 'invalid_target', 'The requested resource is not this site.');
         }
-        // "offline_access" is ignored: a refresh token is always issued.
+        // The scope "offline_access" is ignored: a refresh token is always issued.
         $scopes = array_values(array_filter(preg_split('/\s+/', $scope), function ($s) {
             return $s !== '' && $s !== 'offline_access';
         }));
